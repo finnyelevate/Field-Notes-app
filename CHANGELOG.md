@@ -1,5 +1,19 @@
 # Elevate Field — Changelog
 
+## Build 35.13 — 2026-11-30 (all crews)
+Only `index.html` and this file changed. `sw.js` is the same as 34.1. Built on 35.12, which is live.
+- **City photo — Surrey's own 2025 air photo on the Site map** (Finny: "let's start on the crisper images for City of Surrey only for now", and "look at some of the improvements I made on the Elevate office, specifically to the aerial, so we don't have to redo the same work"). Done the same way as Office 1.49.0:
+  - New **City photo** tick box under the map, **off by default**, remembered on that phone.
+  - With it ticked, inside Surrey and zoomed in to a few blocks or closer, the City of Surrey's 2025 photo is laid over the usual aerial. Lot lines, interest lines, utilities, monuments and points all draw on top of it as before.
+  - **One picture for the whole view** — not map squares. Office found that Surrey's photo is not published as squares, and asking for it that way is the burst of requests that got Finny's network blocked on Nov 29. It follows the same rules as utilities: asked half a second after the map stops, re-used for small pans and zooms, at most one batch to the city every 1.5 seconds, and if Surrey doesn't answer the usual aerial simply stays and the map says the city's server isn't answering.
+  - Outside Surrey, zoomed out, or on the Street map, the usual aerial shows. Ticking the box outside Surrey says "Surrey only so far".
+  - The credit line shows "Photo: City of Surrey 2025" while it is on screen.
+- **Utility tap info names the service** (copied from Office 1.49.0): Surrey calls both its storm and its sanitary pipes just "Mains", so the heading now reads "Sanitary main" or "Storm main". Names that already say what they are ("Drainage Manhole", "Storm Water Main") are left alone.
+- Checked on Surrey's real service from Finny's Chrome (it answers his network again): the photo for a phone-sized view came back in about a quarter of a second at block level, at two blocks, and zoomed right in; at the closest zoom it carries real detail at about twice the resolution of the usual aerial.
+- Tests: Site map suite 270 checks (14 new: tick box off by default and silent, one jpg request with the right address, size limit, re-use on a small pan, not asked when zoomed out / on Street / outside Surrey, photo plus utilities = three requests, layer order, credit line, unticking, and the two tap-heading cases); real-browser-with-service-worker 9; note-loss 23; symbol snap 20; storage 12 — all green. Run in a real browser against a stand-in Surrey server: 1 request on ticking City photo, 2 more on ticking Utilities, photo under the lot lines and utilities.
+- **Not re-run: the 116-check upload suite.** The upload code is untouched.
+- **Not checked by eye:** the photo itself on the map (measured, not looked at — the browser screenshot tool would not capture a test page); on a real phone; how the lot lines and point numbers read over the brighter photo.
+
 ## Build 35.12 — 2026-11-29 (all crews)
 Only `index.html` and this file changed. `sw.js` is the same as 34.1. Small addition on top of 35.11.
 - **Upstream and downstream manholes** (Finny: "we're just looking for the utilities within a certain street: the uphill and downhill, upstream and downstream manholes, especially storm and sanitary"). Tap a storm or sanitary main and, where the city records it, the info now gives the **upstream manhole and downstream manhole numbers** right after the up and down inverts. Tap a manhole and it gives **its own number**, so the two can be matched.
