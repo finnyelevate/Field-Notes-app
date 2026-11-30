@@ -4309,7 +4309,7 @@ const FM_PINS={};'IP LP OIB OIP OIPB OIPT OIPDLS OIPIPE OIPIPE2 OIPNS OLP OPIPE 
 const FM_COL=['#c6f432','#ffffff','#5eead4','#e0b184','#a5b4fc'];
 /* the point number beside a dot takes a lighter tint of the dot's colour, so it is not mistaken for the white PID / house-number / street text */
 function fmTint(col){const m=/^#([0-9a-f]{6})$/i.exec(col||'');if(!m)return '#fff';const n=parseInt(m[1],16);return '#'+[n>>16,(n>>8)&255,n&255].map(v=>Math.round(v+(255-v)*.45).toString(16).padStart(2,'0')).join('');}
-let FM={z:19,c:null,base:'esri',key:'',imgs:{},geo:null,gps:null,watch:null,sets:[],msg:[],selW:null,fail:0,ok:0,all:true,tap:0,tapAt:[0,0],say:'',onv:{}};
+let FM={z:19,c:null,base:'esri',key:'',imgs:{},geo:null,gps:null,watch:null,sets:[],msg:[],selW:null,fail:0,ok:0,all:true,tap:0,uim:{},ureq:{},ufail:{},ulast:{},useq:0,uwait:500,utimer:0,tapAt:[0,0],say:'',onv:{}};
 let FMZ={ver:0,joinKey:'',monSel:null,
  lab:{f:[],box:null,want:null,seq:0,t:0,err:'',failAt:0},
  hp:{},
@@ -4615,20 +4615,56 @@ const FM_UTIL=[
  {id:'tol',name:'Township of Langley',short:'Township of Langley',box:[49.0,-122.681,49.2,-122.455],base:'https://mapsvr.tol.ca/arcgisext02/rest/services/GeoSource/',
   svc:{ustm:{n:'Storm',path:'DynamicServices_2023_10_31',lay:[13,14,18,19,20,25,26,28]},usan:{n:'Sanitary',path:'DynamicServices_2023_10_31',lay:[108,109,115,116,119]},uwat:{n:'Water',path:'DynamicServices_2023_10_31',lay:[173,175,180,186,187]}}},
  {id:'burnaby',name:'City of Burnaby',short:'Burnaby',box:[49.19,-123.025,49.3,-122.89],base:'https://gis.burnaby.ca/arcgis/rest/services/BurnabyMap/',
-  svc:{ustm:{n:'Storm',path:'BBY_PUBLIC_TOC',lay:[90,91,92,93]},usan:{n:'Sanitary',path:'BBY_PUBLIC_TOC',lay:[82,83,84,86,87,88]},uwat:{n:'Water',path:'BBY_PUBLIC_TOC',lay:[76,77,78,80]}}}];
+  svc:{ustm:{n:'Storm',path:'BBY_PUBLIC_TOC',lay:[90,91,92,93]},usan:{n:'Sanitary',path:'BBY_PUBLIC_TOC',lay:[82,83,84,86,87,88]},uwat:{n:'Water',path:'BBY_PUBLIC_TOC',lay:[76,77,78,80]}}},
+ /* Build 35.11: Chilliwack (pipes and culverts only — the city publishes no manholes here) and the City of North Vancouver. Both checked 2026-11-29 with the one-picture request. */
+ {id:'chilliwack',name:'City of Chilliwack',short:'Chilliwack',box:[49.03,-122.12,49.23,-121.75],base:'https://maps.chilliwack.com/arcgis/rest/services/External/',
+  svc:{ustm:{n:'Storm',path:'Dynamic_Utility',lay:[6,7,8,9]},usan:{n:'Sanitary',path:'Dynamic_Utility',lay:[4,5]},uwat:{n:'Water',path:'Dynamic_Utility',lay:[0,1,2,3]}}},
+ {id:'cnv',name:'City of North Vancouver',short:'North Vancouver City',box:[49.3,-123.105,49.345,-123.03],base:'https://gisext2.cnv.org/arcgis/rest/services/BaseMapServices/',
+  svc:{ustm:{n:'Storm',path:'CityMapPro',lay:[92,93,94,95,96]},usan:{n:'Sanitary',path:'CityMapPro',lay:[87,88,89,90]},uwat:{n:'Water',path:'CityMapPro',lay:[98,99,100,101]}}}];
 const FM_UWHERE=FM_UTIL.map(c=>c.short).join(', ').replace(/, ([^,]*)$/,' and $1');
 /* the city's dark green / dark red / blue lines get a thin white glow so they read on the air photo */
 const FM_UFILTER='drop-shadow(0 0 1.5px rgba(255,255,255,.95))';
-const FM_UKEYS=['ustm','usan','uwat'],FM_UDEF={util:false,ustm:true,usan:true,uwat:false},FM_UMINZ=16;
+const FM_UKEYS=['ustm','usan','uwat'],FM_UDEF={util:false,ustm:true,usan:true,uwat:false},FM_UMINZ=17;   /* 35.11: block level only (Finny: "We don't need to see all utilities when it's zoomed out. Typically we just want to see it when it's at a block level") */
 const fmUOn=k=>{if(FM.onv[k]===undefined){FM.onv[k]=FM_UDEF[k];try{const v=localStorage.getItem('efn-fm'+k);if(v==='1')FM.onv[k]=true;else if(v==='0')FM.onv[k]=false;}catch(e){}}return FM.onv[k];};
 function fmUCity(lat,lng){const A=c=>(c.box[2]-c.box[0])*(c.box[3]-c.box[1]);return FM_UTIL.filter(c=>lat>=c.box[0]&&lat<=c.box[2]&&lng>=c.box[1]&&lng<=c.box[3]).sort((p,q)=>A(p)-A(q))[0]||null;}
 function fmUHere(){if(!FM.c)return null;const ll=fmWLL(FM.c);return fmUCity(ll[0],ll[1]);}
-function fmUTileUrl(c,k,bb){const v=c.svc[k];return c.base+v.path+'/MapServer/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size=512%2C512&dpi=192&format=png32&transparent=true&layers='+encodeURIComponent('show:'+v.lay.join(','))+'&f=image';}
+/* Build 35.10: ONE picture per service for the whole view, not one per map tile.
+   Why: on 2026-11-29 Surrey's server reset every connection from Finny's phone ("ERR_CONNECTION_RESET") while Delta and the
+   Township kept working. 35.7–35.9 asked a city for a 512 px picture for every tile and every service — 30 to 40 requests at
+   once each time the map moved — which is the kind of burst a city firewall blocks. Now: the view plus a 30 % margin, one
+   request per ticked service, asked 0.5 s after the map stops moving, re-used while panning inside the margin, and re-asked
+   only when the view leaves it or the zoom changes. A failed request is said on screen and retried no sooner than 20 s later. */
+function fmUUrl(c,k,bb,pw,ph,dpi){const v=c.svc[k];return c.base+v.path+'/MapServer/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&dpi='+dpi+'&format=png32&transparent=true&layers='+encodeURIComponent('show:'+v.lay.join(','))+'&f=image';}
+function fmUView(W,H,pad){const s=Math.pow(2,FM.z),hw=W/2/s*(1+pad),hh=H/2/s*(1+pad);return [FM.c[0]-hw,FM.c[1]-hh,FM.c[0]+hw,FM.c[1]+hh];}
+function fmUFailing(c){return !!(c&&FM.ufail[c.id]&&Date.now()-FM.ufail[c.id]<60000);}
+function fmUSrcs(){return FM_UKEYS.filter(k=>FM.ureq[k]).map(k=>FM.ureq[k].url);}
+function fmUAsk(){FM.utimer=0;if(!FM.c||!$('v-fmap').classList.contains('on')||!fmUOn('util'))return;const uc=fmUHere();if(!uc||FM.z<FM_UMINZ)return;
+ if(FM.ufail[uc.id]&&Date.now()-FM.ufail[uc.id]<20000)return;
+ /* never more than one batch to a city every 1.5 s, however the map is moved */
+ if(FM.uwait>0&&FM.ulast[uc.id]&&Date.now()-FM.ulast[uc.id]<1500){clearTimeout(FM.utimer);FM.utimer=setTimeout(fmUAsk,1500-(Date.now()-FM.ulast[uc.id])+20);return;}
+ const [W,H]=fmSize(),v=fmUView(W,H,0),box=fmUView(W,H,0.3),s=Math.pow(2,FM.z),sf=1.5,pw=Math.max(64,Math.min(2048,Math.round((box[2]-box[0])*s*sf))),ph=Math.max(64,Math.min(2048,Math.round((box[3]-box[1])*s*sf)));
+ const m=20037508.342789244,mx=x=>((x/128)-1)*m,my=y=>(1-(y/128))*m,bb=[mx(box[0]).toFixed(2),my(box[3]).toFixed(2),mx(box[2]).toFixed(2),my(box[1]).toFixed(2)];
+ FM_UKEYS.forEach(k=>{if(!fmUOn(k))return;const r=FM.ureq[k];if(r&&r.city===uc.id&&r.box[0]<=v[0]&&r.box[1]<=v[1]&&r.box[2]>=v[2]&&r.box[3]>=v[3]&&Math.abs(r.z-FM.z)<0.35)return;
+  FM.ulast[uc.id]=Date.now();const seq=++FM.useq,url=fmUUrl(uc,k,bb,pw,ph,Math.round(96*sf));FM.ureq[k]={url,box,z:FM.z,city:uc.id,seq};
+  const im=document.createElement('img');im.draggable=false;im.alt='';im.style.position='absolute';im.style.zIndex=2;im.style.pointerEvents='none';if(FM.base==='esri')im.style.filter=FM_UFILTER;
+  im.onload=()=>{const cur=FM.ureq[k];if(!cur||cur.seq!==seq)return;const old=FM.uim[k];if(old&&old.im.parentNode)old.im.parentNode.removeChild(old.im);FM.uim[k]={im,box,city:uc.id};const tl=$('fm-tiles');if(tl)tl.appendChild(im);delete FM.ufail[uc.id];fmDraw();};
+  im.onerror=()=>{const cur=FM.ureq[k];if(!cur||cur.seq!==seq)return;delete FM.ureq[k];FM.ufail[uc.id]=Date.now();fmDraw();setTimeout(fmDraw,21000);};
+  im.src=url;});}
+function fmUDraw(uc,W,H){const on=uc&&FM.z>=FM_UMINZ?FM_UKEYS.filter(k=>fmUOn(k)):[],s=Math.pow(2,FM.z);
+ Object.keys(FM.uim).forEach(k=>{const o=FM.uim[k];if(on.indexOf(k)<0||o.city!==uc.id){if(o.im.parentNode)o.im.parentNode.removeChild(o.im);delete FM.uim[k];}});
+ Object.keys(FM.ureq).forEach(k=>{if(on.indexOf(k)<0||FM.ureq[k].city!==uc.id)delete FM.ureq[k];});
+ let need=false;const v=fmUView(W,H,0);
+ on.forEach(k=>{const o=FM.uim[k];if(o){o.im.style.left=Math.round((o.box[0]-FM.c[0])*s+W/2)+'px';o.im.style.top=Math.round((o.box[1]-FM.c[1])*s+H/2)+'px';o.im.style.width=Math.round((o.box[2]-o.box[0])*s)+'px';o.im.style.height=Math.round((o.box[3]-o.box[1])*s)+'px';}
+  const r=FM.ureq[k];if(!(r&&r.box[0]<=v[0]&&r.box[1]<=v[1]&&r.box[2]>=v[2]&&r.box[3]>=v[3]&&Math.abs(r.z-FM.z)<0.35))need=true;});
+ if(need){if(FM.uwait<=0)fmUAsk();else{clearTimeout(FM.utimer);FM.utimer=setTimeout(fmUAsk,FM.uwait);}}}
 function fmUWords(v){v=String(v==null?'':v).trim();return /^[A-Z ()\/.,-]+$/.test(v)&&/[A-Z]{5}/.test(v)?v.toLowerCase():v;}   /* shouting words only — IDs and plan numbers keep their capitals */
-function fmUAttrs(a){const out=[],used={};const pick=(re,lab,unit,nz)=>{for(const k in a){if(used[k]||!re.test(k))continue;const v=String(a[k]==null?'':a[k]).trim();if(!v||/^null$/i.test(v)||(nz&&+v===0))continue;used[k]=1;out.push((lab||k.replace(/\s*\(.*\)\s*$/,'').toLowerCase())+' '+fmUWords(v)+(unit&&!/[a-z]/i.test(v)?' '+unit:''));return;}};
- pick(/^((MANHOLE|MAIN|LATERAL|DEVICE|VALVE|HYDRANT|CHAMBER|METER|IC|PIPE|APP)\s*)?TYPE2?$/i,'type');pick(/CLASSIFICATION/i,'class');pick(/SIZE|DIAMETER|\bDIA\b|PIPEDIAM/i,'size','mm',1);pick(/^(PIPE )?(MATERIAL|MATRL)$/i,'material');
- pick(/RIM[ _]?ELEV/i,'rim','m');pick(/^INVERT|^INV[ _]?ELEV/i,'invert','m');pick(/^(UP(STREAM)?[ _]?ELEV|FROM INVERT|UP(STREAM)? INV)/i,'up invert','m');pick(/^(DOWN(STREAM)?[ _]?ELEV|TO INVERT|DOWN(STREAM)? INV)/i,'down invert','m');pick(/DEPTH|^MHDPTH$/i,'depth','m',1);pick(/^(SLOPE|GRADE)/i,'slope','%');pick(/^SLP$/i,'slope (m/m)');
- pick(/^(LENGTH|PIPELEN)/i,'length','m',1);pick(/^OFFSET$/i,'offset');pick(/^OFFSETM$/i,'offset','m',1);pick(/^(ASBUILT |INSTALL(ED)? )?YEAR|^DATE \(?INSTALLED\)?|^INSTDATE$/i,'built');pick(/^(LIFECYCLE )?STATUS$/i,'');pick(/^(FACILITY ?ID|GIS LINK|UNITID2)$/i,'city ID');pick(/^(RPNO|ASBUILT NUMBER|ASBLT)$/i,'record plan');return out;}
+function fmUAttrs(a){const out=[],used={};const pick=(re,lab,unit,nz)=>{for(const k in a){if(used[k]||!re.test(k))continue;const v=String(a[k]==null?'':a[k]).trim();if(!v||/^null$/i.test(v)||(nz&&+v===0))continue;used[k]=1;out.push((lab||k.replace(/\s*\(.*\)\s*$/,'').toLowerCase())+' '+fmUWords(v)+(unit&&!/[a-z]/i.test(v)?' '+unit:''));return true;}return false;};
+ pick(/^((MANHOLE|MAIN|LATERAL|DEVICE|VALVE|HYDRANT|CHAMBER|METER|IC|PIPE|APP|UNIT)\s*)?TYPE2?$/i,'type');pick(/^ANNOTATION$/i,'pipe');pick(/CLASSIFICATION/i,'class');pick(/SIZE|DIAMETER|\bDIA\b|PIPEDIAM/i,'size','mm',1);pick(/^(PIPE )?(MATERIAL|MATRL)$/i,'material');
+ pick(/RIM[ _]?ELEV/i,'rim','m');pick(/^INVERT|^INV[ _]?ELEV/i,'invert','m');pick(/^(UP(STREAM)?[ _]?ELEV|FROM INVERT|UP(STREAM)? INV)/i,'up invert','m');pick(/^(DOWN(STREAM)?[ _]?ELEV|TO INVERT|DOWN(STREAM)? INV)/i,'down invert','m');
+ /* 35.12: which manhole is upstream and which is downstream of a main, and a manhole's own number, so the two can be matched on site */
+ pick(/^(UP ?NODE|UPSTRM MH|UP(STREAM)? (MH|MANHOLE|NODE)( NUMBER)?)$/i,'upstream MH');pick(/^(DOWN ?NODE|DWNSTRM MH|DOWN(STREAM)? (MH|MANHOLE|NODE)( NUMBER)?)$/i,'downstream MH');pick(/^START NODE$/i,'from node');pick(/^END NODE$/i,'to node');pick(/^NODE (NUMBER|NO)$/i,'MH no.');
+ pick(/DEPTH|^MHDPTH$/i,'depth','m',1);pick(/^(SLOPE|GRADE)/i,'slope','%');pick(/^SLP$/i,'slope (m/m)');
+ pick(/^(LENGTH|PIPELEN)/i,'length','m',1);pick(/^OFFSET$/i,'offset');pick(/^OFFSETM$/i,'offset','m',1);pick(/^(ASBUILT |INSTALL(ED)? )?YEAR|^DATE \(?INSTALLED\)?|^INSTDATE$|^INSTALL( DATE)?$/i,'built');pick(/^(LIFECYCLE )?STATUS$/i,'');if(!pick(/^(FACILITY ?ID|GIS LINK)$/i,'city ID'))pick(/^UNITID2$/i,'city ID');pick(/^(RPNO|ASBUILT NUMBER|ASBLT)$/i,'record plan');return out;}
 function fmUtilLookup(at,then){const [W,H]=fmSize(),s=Math.pow(2,FM.z),ll=fmWLL([FM.c[0]+(at[0]-W/2)/s,FM.c[1]+(at[1]-H/2)/s]);
  const c=fmUOn('util')&&FM.z>=FM_UMINZ?fmUCity(ll[0],ll[1]):null,ks=c?FM_UKEYS.filter(k=>fmUOn(k)):[];
  if(!ks.length||typeof fetch!=='function'||!navigator.onLine){then();return;}
@@ -4708,7 +4744,8 @@ $('ft-n').addEventListener('paste',()=>setTimeout(()=>{if($('ft-e').value.trim()
  if(r.swapped){const m=$('ft-msg');m.style.display='block';m.style.color='';m.textContent='Northing and easting were the other way round — swapped.';}},0));
 function fmHint(){ /* a ticked layer that this zoom is too far out to draw */
  const far=[],near=[];if((fmOn('lots')||fmOn('int'))&&Math.round(FM.z)<15)far.push('lot lines');if(fmOn('mon')&&FM.z<FM_MINZ.mon)far.push('monuments');
- let uOut='';if(fmUOn('util')){if(!fmUHere())uOut='Utilities: no city data here yet ('+FM_UWHERE+' so far)';else if(FM.z<FM_UMINZ)far.push('utilities');else if(FM.z<18&&fmUOn('ustm'))near.push('catch basins');}
+{const fc=fmUOn('util')&&FM.z>=FM_UMINZ?fmUHere():null;if(fmUFailing(fc))return 'The '+fc.name+'’s utility map isn’t answering — its server may be down, or blocking this network. The app will try again.';}
+ let uOut='';if(fmUOn('util')){if(!fmUHere())uOut='Utilities: no city data here yet ('+FM_UWHERE+' so far)';else if(FM.z<FM_UMINZ)far.push('utilities (shown at block level)');else if(FM.z<18&&fmUOn('ustm'))near.push('catch basins');}
  if(fmOn('adr')&&FM.z<FM_MINZ.adr)near.push('house numbers');if(fmOn('lab')&&FM.z<FM_MINZ.lab)near.push('PIDs');
  if(far.length)return 'Zoom in to see '+far.join(' and ');
  if(near.length&&FM.z>=16)return 'Zoom in closer for '+near.join(' and ');return uOut;}
@@ -4730,11 +4767,11 @@ function fmDraw(){const box=$('fm-wrap'),tl=$('fm-tiles'),cv=$('fm-cv');if(!box|
    if(tz>=15&&(fmOn('lots')||fmOn('int'))){const m=20037508.342789244,w0=2*m/nmax,bq=FM_LOTS+[(-m+xx*w0).toFixed(3),(m-(y+1)*w0).toFixed(3),(-m+(xx+1)*w0).toFixed(3),(m-y*w0).toFixed(3)].join('%2C')+'&CQL_FILTER=';
     if(fmOn('lots'))put('l|'+tz+'|'+x+'|'+y,bq+encodeURIComponent("PARCEL_CLASS<>'Interest'"),x,y,0.75,1);
     if(fmOn('int'))put('i|'+tz+'|'+x+'|'+y,bq+encodeURIComponent("PARCEL_CLASS='Interest'"),x,y,1,1,FM_INT_FILTER);}
-   if(uc&&tz>=FM_UMINZ){const m=20037508.342789244,w0=2*m/nmax,bb=[(-m+xx*w0).toFixed(3),(m-(y+1)*w0).toFixed(3),(-m+(xx+1)*w0).toFixed(3),(m-y*w0).toFixed(3)];
-    FM_UKEYS.forEach(k=>{if(fmUOn(k))put('u|'+k+'|'+tz+'|'+x+'|'+y,fmUTileUrl(uc,k,bb),x,y,1,2,FM.base==='esri'?FM_UFILTER:'');});}}
+   }
+ fmUDraw(uc,W,H);
  fmNames(tl,W,H,want);
  Object.keys(FM.imgs).forEach(k=>{if(!want[k]){const im=FM.imgs[k];if(im.parentNode)im.parentNode.removeChild(im);delete FM.imgs[k];}});
- const by=$('fm-by');if(by)by.textContent=[B.by,fmOn('lots')?'Lots: ParcelMap BC':'',fmOn('mon')&&FM.z>=FM_MINZ.mon?(FMZ.mon.err?'Monuments couldn’t be loaded':'Monuments: GeoBC'+(FMZ.mon.more?' (zoom in for all)':'')):'',fmOn('adr')&&FM.z>=FM_MINZ.adr?(FMZ.adr.err?'Addresses couldn’t be loaded':'Addresses: BC Geocoder'):'',uc&&FM.z>=FM_UMINZ?'Utilities: '+uc.name:''].filter(Boolean).join(' · ');
+ const by=$('fm-by');if(by)by.textContent=[B.by,fmOn('lots')?'Lots: ParcelMap BC':'',fmOn('mon')&&FM.z>=FM_MINZ.mon?(FMZ.mon.err?'Monuments couldn’t be loaded':'Monuments: GeoBC'+(FMZ.mon.more?' (zoom in for all)':'')):'',fmOn('adr')&&FM.z>=FM_MINZ.adr?(FMZ.adr.err?'Addresses couldn’t be loaded':'Addresses: BC Geocoder'):'',uc&&FM.z>=FM_UMINZ?'Utilities: '+uc.name+(fmUFailing(uc)?' (not answering)':''):''].filter(Boolean).join(' · ');
  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}
  const g=cv.getContext&&cv.getContext('2d');if(!g){fmNote();return;}g.clearRect(0,0,W,H);
  fmzDraw(g,W,H);fmJobsDraw(g,W,H);fmPtsDraw(g,W,H);

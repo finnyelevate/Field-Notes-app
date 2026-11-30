@@ -1,5 +1,47 @@
 # Elevate Field — Changelog
 
+## Build 35.12 — 2026-11-29 (all crews)
+Only `index.html` and this file changed. `sw.js` is the same as 34.1. Small addition on top of 35.11.
+- **Upstream and downstream manholes** (Finny: "we're just looking for the utilities within a certain street: the uphill and downhill, upstream and downstream manholes, especially storm and sanitary"). Tap a storm or sanitary main and, where the city records it, the info now gives the **upstream manhole and downstream manhole numbers** right after the up and down inverts. Tap a manhole and it gives **its own number**, so the two can be matched.
+  - Surrey: upstream / downstream manhole numbers on mains; manhole number on manholes.
+  - City of Langley: upstream / downstream manholes on mains.
+  - Delta: "from node" / "to node" — Delta records the two ends but not which is upstream.
+  - Township of Langley, Burnaby, Chilliwack, North Vancouver City: not shown — their records, as seen so far, don't carry the end manholes in a form the app can label safely. (North Vancouver City and the Township do give up and down inverts.)
+- On permission: the app reads the cities' public map services — the same ones their own web viewers use, nothing bypassed — and now does so sparingly (35.10 / 35.11). Several of the cities also publish open-data catalogues under an Open Government Licence. **Each city's licence wording has not been read**; that check is still open.
+- Tests: Site map suite 256 checks (4 new); real-browser-with-service-worker 9; note-loss 23; symbol snap 20; storage 12 — all green.
+- **Not re-run: the 116-check upload suite.** The upload code is untouched.
+- Not checked: on the real services (wording only — the field names were taken from the answers recorded on 2026-11-27); Surrey still blocked from Finny's network when last tried.
+
+## Build 35.11 — 2026-11-29 (all crews)
+Only `index.html` and this file changed. `sw.js` is the same as 34.1. **Includes 35.10** (one picture per service; "isn't answering" message), which was not uploaded on its own; 35.9 was live when this was built.
+- **Surrey — what was found once Finny's computer was on:** Surrey's map server (`gisservices.surrey.ca`) refuses every connection from Finny's network, phone and computer alike, in a few hundredths of a second — while Surrey's other sites (COSMOS, surrey.ca) open normally from the same network, and the same map server answers from elsewhere. **So Surrey has blocked that network's address.** The most likely trigger is the bursts of 30–40 requests the app made in builds 35.7–35.9. The block is at Surrey's end; this build cannot lift it. It may clear by itself; if it has not in a day or two, Surrey's GIS group would have to be asked.
+- **Utilities only at block level** (Finny: "We don't need to see all utilities when it's zoomed out. Typically we just want to see it when it's at a block level"). Nothing is asked of a city until the map is zoomed in to about a block and a half across (zoom 17, was 16). Zoomed out, the hint says "Zoom in to see utilities (shown at block level)".
+- **A speed limit per city:** however the map is moved, the app sends a city at most one batch of pictures every 1.5 seconds (on top of 35.10's one-picture-per-service and wait-until-the-map-stops rules).
+- **Two more cities: Chilliwack and the City of North Vancouver** — seven in all (Surrey, Delta, City of Langley, Township of Langley, Burnaby, Chilliwack, North Vancouver City).
+  - **Chilliwack:** storm pipes and culverts, sanitary pipes, water pipes. The city publishes pipes only here — no manholes or catch basins. A tap gives pipe type, diameter and install year.
+  - **City of North Vancouver:** storm mains, service lines, manholes, catch basins and leads; sanitary mains, service lines, manholes and lift stations; water mains, service lines, hydrants and leads. A tap on a main gives the city's pipe note (e.g. "600 VIT STORM"), up and down inverts, grade, install date and ID.
+- **"The same type of checks" — every city was re-tested with the new, gentler request** from Finny's Chrome: Delta, City of Langley, Township of Langley, Burnaby, Chilliwack and North Vancouver City all answered with one picture per service (0.2 to 0.6 s each; City of Langley slower at 2 to 6 s). Surrey refused, as above.
+- Tests: Site map suite 252 checks (7 new: block-level threshold both sides, the two new cities' pictures and field names, city picking, the 1.5 s per-city limit); real-browser-with-service-worker 9; note-loss 23; symbol snap 20; storage 12 — all green. Real-browser run against a stand-in server repeated: 2 requests on ticking Utilities, none on a small drag, message on refusal.
+- **Not re-run: the 116-check upload suite.** The upload code is untouched.
+- **Not checked:** Surrey (blocked); any city's lines by eye over the air photo; on a real phone. City of Langley's server is slow — expect its lines a few seconds after the others.
+- Looked at, not added: District of North Vancouver (its server answers but the utility service was not found), Maple Ridge, Richmond and Coquitlam (their servers did not answer a web app). Vancouver and Abbotsford still need the different drawing method.
+
+## Build 35.10 — 2026-11-29 (all crews)
+Only `index.html` and this file changed. `sw.js` is the same as 34.1. Built on 35.9, which is live.
+- **Report (Finny, on his phone):** with Utilities ticked in Surrey (96 Ave, City Centre) almost nothing was drawn, while Delta and the Township of Langley still displayed correctly. Opening Surrey's map service directly in the phone's browser gave **"This site can't be reached — the connection was reset"**. So Surrey's server was refusing the phone; the app was showing that as a blank map with no explanation.
+- **Likely cause on our side:** builds 35.7–35.9 asked a city for a separate picture for every square of the map and every ticked service — 30 to 40 requests at once every time the map moved. That is the kind of burst a city's firewall blocks, and Surrey's is the strictest of the five. (Not proven: the server could also simply have been down, or blocking that mobile network.)
+- **Fix — the app is now far gentler on the cities' servers:**
+  - **One picture per ticked service for the whole view** (so 2 requests with Storm and Sanitary ticked, 3 with Water) where there used to be dozens.
+  - It asks **half a second after the map stops moving**, not while you are dragging.
+  - The picture covers a margin around the view, so **small pans and small zooms ask nothing new** — the picture just moves with the map. A new one is asked for only when you pan past the margin or really change zoom.
+  - **If a city doesn't answer, the map now says so**: "The City of Surrey's utility map isn't answering — its server may be down, or blocking this network. The app will try again", and the credit line shows "(not answering)". It **retries by itself, no sooner than every 20 seconds**, and the message clears when it answers.
+- Tapping a manhole or main for its details is unchanged (one question to the city per tap).
+- Applies to all five cities (Surrey, Delta, City of Langley, Township of Langley, Burnaby).
+- **This build cannot unblock a phone that Surrey's server is already refusing.** If Surrey still shows "isn't answering" after uploading: try Wi-Fi instead of mobile data (or the other way round), or try again later. If the direct link still gives "connection was reset" on every network, the problem is at Surrey's end.
+- Tests: Site map suite 245 checks (11 new: one picture per service, its box and size, small pan and small zoom re-use it, panning past the margin and real zooming ask again, nothing asked while dragging, the "isn't answering" message, no hammering inside 20 s, retry after 20 s, message clearing); real-browser-with-service-worker 9; note-loss 23; symbol snap 20; storage 12 — all green. Also run in a real browser against a stand-in for Surrey's server: 2 requests on ticking Utilities (was dozens), 0 on a small drag, the message shown when the server refuses, and no further requests in the following seconds.
+- **Not re-run: the 116-check upload suite.** The upload code is untouched.
+- **Not checked:** against Surrey's real server (not reachable from the build workspace, and it was refusing the phone); on a real phone; the look of the lines over the air photo. One picture for the whole view is drawn at 1.5× sharpness — slightly softer than before on very high-resolution screens.
+
 ## Build 35.9 — 2026-11-27 (all crews)
 Only `index.html` and this file changed. `sw.js` is the same as 34.1. **Includes 35.8** (Delta and City of Langley), which was not uploaded on its own; 35.7 was live when this was built.
 - **Utilities now also cover the Township of Langley and Burnaby.** Chosen from a count of the jobs master (2,678 jobs since 2020): after Surrey, the Township of Langley is where the most jobs are. Five cities are now covered — Surrey, Delta, City of Langley, Township of Langley, Burnaby — about half of all jobs.
