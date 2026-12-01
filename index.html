@@ -148,8 +148,11 @@ input,select,textarea{font:inherit;color:var(--ink)}
 .mback{position:fixed;inset:0;background:rgba(10,14,12,.6);display:none;align-items:flex-end;justify-content:center;z-index:20}
 .mback.on{display:flex}
 #fm-wrap{position:relative;flex:1;overflow:hidden;background:#e5e7eb;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
-#fm-tiles{position:absolute;left:0;top:0}
-#fm-cv{position:absolute;left:0;top:0;pointer-events:none}
+/* 35.14: the picture layers are their own stack (z-index 0) and the drawing layer sits above ALL of them (z-index 1).
+   Before, the canvas had no z-index, so any picture with a z-index painted over it — harmless for see-through lot lines,
+   but the opaque city photo (35.13) hid house numbers, PIDs, monuments and points. */
+#fm-tiles{position:absolute;left:0;top:0;z-index:0}
+#fm-cv{position:absolute;left:0;top:0;pointer-events:none;z-index:1}
 .fm-usub{display:inline-flex;gap:4px;flex-wrap:wrap;padding:2px 6px;border-radius:8px;background:rgba(94,148,120,.14)}
 #fm-by{position:absolute;right:0;bottom:0;background:rgba(255,255,255,.8);font-size:9px;padding:1px 5px;color:#333;max-width:100%;z-index:3}
 #fm-note{position:absolute;left:8px;top:8px;right:8px;background:rgba(255,255,255,.93);font-size:12px;padding:5px 8px;border-radius:8px;z-index:3;color:#24312B;display:none}
@@ -4622,7 +4625,15 @@ const FM_UTIL=[
  {id:'chilliwack',name:'City of Chilliwack',short:'Chilliwack',box:[49.03,-122.12,49.23,-121.75],base:'https://maps.chilliwack.com/arcgis/rest/services/External/',
   svc:{ustm:{n:'Storm',path:'Dynamic_Utility',lay:[6,7,8,9]},usan:{n:'Sanitary',path:'Dynamic_Utility',lay:[4,5]},uwat:{n:'Water',path:'Dynamic_Utility',lay:[0,1,2,3]}}},
  {id:'cnv',name:'City of North Vancouver',short:'North Vancouver City',box:[49.3,-123.105,49.345,-123.03],base:'https://gisext2.cnv.org/arcgis/rest/services/BaseMapServices/',
-  svc:{ustm:{n:'Storm',path:'CityMapPro',lay:[92,93,94,95,96]},usan:{n:'Sanitary',path:'CityMapPro',lay:[87,88,89,90]},uwat:{n:'Water',path:'CityMapPro',lay:[98,99,100,101]}}}];
+  svc:{ustm:{n:'Storm',path:'CityMapPro',lay:[92,93,94,95,96]},usan:{n:'Sanitary',path:'CityMapPro',lay:[87,88,89,90]},uwat:{n:'Water',path:'CityMapPro',lay:[98,99,100,101]}}},
+ /* Build 35.15: Mission and White Rock (checked 2026-11-30). White Rock publishes each layer as its own service, so a `path`
+    may be a LIST — one picture per service in the list (lines + manholes = 2 requests per ticked group). */
+ {id:'mission',name:'City of Mission',short:'Mission',box:[49.115,-122.455,49.25,-122.2],base:'https://esri.mission.ca/ags/rest/services/Geocortex/',
+  svc:{ustm:{n:'Storm',path:'EngineeringPublicWorks',lay:[46,54,55,58,59,60,65]},usan:{n:'Sanitary',path:'EngineeringPublicWorks',lay:[33,37,38]},uwat:{n:'Water',path:'EngineeringPublicWorks',lay:[4,6,9,18,19]}}},
+ {id:'whiterock',name:'City of White Rock',short:'White Rock',box:[49.0,-122.857,49.0315,-122.778],base:'https://maps.whiterockcity.ca/server/rest/services/opendata/',
+  svc:{ustm:{n:'Storm',path:['Storm_Lines','Storm_Manholes'],lay:[0]},usan:{n:'Sanitary',path:['Sanitary_Lines','Sanitary_Manholes'],lay:[0]},uwat:{n:'Water',path:['Water_Mains','Fire_Hydrants'],lay:[0]}}}];
+/* a group's services as a list, whether the city has one or several */
+function fmUPaths(v){return Array.isArray(v.path)?v.path:[v.path];}
 const FM_UWHERE=FM_UTIL.map(c=>c.short).join(', ').replace(/, ([^,]*)$/,' and $1');
 /* the city's dark green / dark red / blue lines get a thin white glow so they read on the air photo */
 const FM_UFILTER='drop-shadow(0 0 1.5px rgba(255,255,255,.95))';
@@ -4636,12 +4647,12 @@ function fmUHere(){if(!FM.c)return null;const ll=fmWLL(FM.c);return fmUCity(ll[0
    once each time the map moved — which is the kind of burst a city firewall blocks. Now: the view plus a 30 % margin, one
    request per ticked service, asked 0.5 s after the map stops moving, re-used while panning inside the margin, and re-asked
    only when the view leaves it or the zoom changes. A failed request is said on screen and retried no sooner than 20 s later. */
-function fmUUrl(c,k,bb,pw,ph,dpi){if(k==='uphoto')return c.photo.url+'/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&format=jpg&transparent=false&layers='+encodeURIComponent('show:'+c.photo.lay.join(','))+'&f=image';const v=c.svc[k];return c.base+v.path+'/MapServer/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&dpi='+dpi+'&format=png32&transparent=true&layers='+encodeURIComponent('show:'+v.lay.join(','))+'&f=image';}
+function fmUUrl(c,k,bb,pw,ph,dpi){if(k==='uphoto')return c.photo.url+'/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&format=jpg&transparent=false&layers='+encodeURIComponent('show:'+c.photo.lay.join(','))+'&f=image';const kk=k.split('#'),v=c.svc[kk[0]];return c.base+fmUPaths(v)[+kk[1]||0]+'/MapServer/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&dpi='+dpi+'&format=png32&transparent=true&layers='+encodeURIComponent('show:'+v.lay.join(','))+'&f=image';}
 function fmUView(W,H,pad){const s=Math.pow(2,FM.z),hw=W/2/s*(1+pad),hh=H/2/s*(1+pad);return [FM.c[0]-hw,FM.c[1]-hh,FM.c[0]+hw,FM.c[1]+hh];}
 /* what to ask the city for in this view: the photo (zoom 16+, aerial base only) and / or the ticked utility groups (zoom 17+) */
-function fmUWanted(uc){if(!uc)return [];const o=[];if(fmUOn('uphoto')&&uc.photo&&FM.base==='esri'&&FM.z>=FM_PHOTOMINZ)o.push('uphoto');if(fmUOn('util')&&FM.z>=FM_UMINZ)FM_UKEYS.forEach(k=>{if(fmUOn(k))o.push(k);});return o;}
+function fmUWanted(uc){if(!uc)return [];const o=[];if(fmUOn('uphoto')&&uc.photo&&FM.base==='esri'&&FM.z>=FM_PHOTOMINZ)o.push('uphoto');if(fmUOn('util')&&FM.z>=FM_UMINZ)FM_UKEYS.forEach(k=>{if(!fmUOn(k))return;const n=fmUPaths(uc.svc[k]).length;if(n<2)o.push(k);else for(let i=0;i<n;i++)o.push(k+'#'+i);});return o;}
 function fmUFailing(c){return !!(c&&FM.ufail[c.id]&&Date.now()-FM.ufail[c.id]<60000);}
-function fmUSrcs(){return ['uphoto'].concat(FM_UKEYS).filter(k=>FM.ureq[k]).map(k=>FM.ureq[k].url);}
+function fmUSrcs(){return Object.keys(FM.ureq).map(k=>FM.ureq[k].url);}
 function fmUAsk(){FM.utimer=0;if(!FM.c||!$('v-fmap').classList.contains('on'))return;const uc=fmUHere(),want=fmUWanted(uc);if(!want.length)return;
  if(FM.ufail[uc.id]&&Date.now()-FM.ufail[uc.id]<20000)return;
  /* never more than one batch to a city every 1.5 s, however the map is moved */
@@ -4663,23 +4674,29 @@ function fmUDraw(uc,W,H){const on=fmUWanted(uc),s=Math.pow(2,FM.z);
  if(need){if(FM.uwait<=0)fmUAsk();else{clearTimeout(FM.utimer);FM.utimer=setTimeout(fmUAsk,FM.uwait);}}}
 function fmUWords(v){v=String(v==null?'':v).trim();return /^[A-Z ()\/.,-]+$/.test(v)&&/[A-Z]{5}/.test(v)?v.toLowerCase():v;}   /* shouting words only — IDs and plan numbers keep their capitals */
 function fmUAttrs(a){const out=[],used={};const pick=(re,lab,unit,nz)=>{for(const k in a){if(used[k]||!re.test(k))continue;const v=String(a[k]==null?'':a[k]).trim();if(!v||/^null$/i.test(v)||(nz&&+v===0))continue;used[k]=1;out.push((lab||k.replace(/\s*\(.*\)\s*$/,'').toLowerCase())+' '+fmUWords(v)+(unit&&!/[a-z]/i.test(v)?' '+unit:''));return true;}return false;};
- pick(/^((MANHOLE|MAIN|LATERAL|DEVICE|VALVE|HYDRANT|CHAMBER|METER|IC|PIPE|APP|UNIT)\s*)?TYPE2?$/i,'type');pick(/^ANNOTATION$/i,'pipe');pick(/CLASSIFICATION/i,'class');pick(/SIZE|DIAMETER|\bDIA\b|PIPEDIAM/i,'size','mm',1);pick(/^(PIPE )?(MATERIAL|MATRL)$/i,'material');
- pick(/RIM[ _]?ELEV/i,'rim','m');pick(/^INVERT|^INV[ _]?ELEV/i,'invert','m');pick(/^(UP(STREAM)?[ _]?ELEV|FROM INVERT|UP(STREAM)? INV)/i,'up invert','m');pick(/^(DOWN(STREAM)?[ _]?ELEV|TO INVERT|DOWN(STREAM)? INV)/i,'down invert','m');
+ pick(/^((MANHOLE|MAIN|LATERAL|DEVICE|VALVE|HYDRANT|CHAMBER|METER|IC|PIPE|APP|UNIT|NODE|LINE)\s*)?TYPE2?$|^KIND$/i,'type');pick(/^ANNOTATION$/i,'pipe');pick(/CLASSIFICATION/i,'class');
+ if(!pick(/^US DS P(I)? ?SI?$/i,'size up-down'))pick(/SIZE|DIAMETER|\bDIA\b|PIPEDIAM/i,'size','mm',1);
+ if(!pick(/^US DS P TY$/i,'material up-down'))pick(/^(PIPE )?(MATERIAL|MATRL)$/i,'material');
+ /* a zero invert, rim or slope in a city's records means "not recorded" (seen in Mission) — left out */
+ if(!pick(/^US DS RM E$/i,'rims up - down (m)'))pick(/RIM[ _]?ELEV|^O HEIGHT$/i,'rim','m',1);pick(/^INVERT|^INV[ _]?ELEV/i,'invert','m',1);
+ const ui=pick(/^(UP(STREAM)?[ _]?ELEV|FROM INVERT|UP(STREAM)? INV|US INV( ELE)?)/i,'up invert','m',1),di=pick(/^(DOWN(STREAM)?[ _]?ELEV|TO INVERT|DOWN(STREAM)? INV|DS INV( ELE)?)/i,'down invert','m',1);if(!ui&&!di)pick(/^US DS IN E$/i,'inverts up - down (m)');
  /* 35.12: which manhole is upstream and which is downstream of a main, and a manhole's own number, so the two can be matched on site */
- pick(/^(UP ?NODE|UPSTRM MH|UP(STREAM)? (MH|MANHOLE|NODE)( NUMBER)?)$/i,'upstream MH');pick(/^(DOWN ?NODE|DWNSTRM MH|DOWN(STREAM)? (MH|MANHOLE|NODE)( NUMBER)?)$/i,'downstream MH');pick(/^START NODE$/i,'from node');pick(/^END NODE$/i,'to node');pick(/^NODE (NUMBER|NO)$/i,'MH no.');
- pick(/DEPTH|^MHDPTH$/i,'depth','m',1);pick(/^(SLOPE|GRADE)/i,'slope','%');pick(/^SLP$/i,'slope (m/m)');
- pick(/^(LENGTH|PIPELEN)/i,'length','m',1);pick(/^OFFSET$/i,'offset');pick(/^OFFSETM$/i,'offset','m',1);pick(/^(ASBUILT |INSTALL(ED)? )?YEAR|^DATE \(?INSTALLED\)?|^INSTDATE$|^INSTALL( DATE)?$/i,'built');pick(/^(LIFECYCLE )?STATUS$/i,'');if(!pick(/^(FACILITY ?ID|GIS LINK)$/i,'city ID'))pick(/^UNITID2$/i,'city ID');pick(/^(RPNO|ASBUILT NUMBER|ASBLT)$/i,'record plan');return out;}
+ pick(/^(UP ?NODE|UPSTRM MH|US NODE|US END ID|UP(STREAM)? (MH|MANHOLE|NODE)( NUMBER)?)$/i,'upstream MH');pick(/^(DOWN ?NODE|DWNSTRM MH|DS NODE|DS END ID|DOWN(STREAM)? (MH|MANHOLE|NODE)( NUMBER)?)$/i,'downstream MH');pick(/^START NODE$/i,'from node');pick(/^END NODE$/i,'to node');pick(/^(NODE (NUMBER|NO)|MISSION ID|ST PT ID|SANI PT ID)$/i,'MH no.');
+ pick(/DEPTH|^MHDPTH$/i,'depth','m',1);pick(/^(SLOPE|GRADE)/i,'slope','%',1);pick(/^SLP$/i,'slope (m/m)',null,1);
+ pick(/^(LENGTH|PIPELEN)/i,'length','m',1);pick(/^OFFSET$/i,'offset');pick(/^OFFSETM$/i,'offset','m',1);pick(/^(ASBUILT |INSTALL(ED)? )?YEAR|^DATE \(?INSTALLED\)?|^INSTDATE$|^INSTALL( DATE)?$/i,'built');pick(/^(LIFECYCLE )?STATUS$/i,'');pick(/^ACCURACY$/i,'position');
+ if(!pick(/^(FACILITY ?ID|GIS LINK|STORM ID|SANI ID)$/i,'city ID'))pick(/^UNITID2$/i,'city ID');pick(/^(RPNO|ASBUILT NUMBER|ASBLT|DRAWING ID)$/i,'record plan');return out;}
 function fmUtilLookup(at,then){const [W,H]=fmSize(),s=Math.pow(2,FM.z),ll=fmWLL([FM.c[0]+(at[0]-W/2)/s,FM.c[1]+(at[1]-H/2)/s]);
  const c=fmUOn('util')&&FM.z>=FM_UMINZ?fmUCity(ll[0],ll[1]):null,ks=c?FM_UKEYS.filter(k=>fmUOn(k)):[];
  if(!ks.length||typeof fetch!=='function'||!navigator.onLine){then();return;}
  const a=fmWLL([FM.c[0]-W/2/s,FM.c[1]+H/2/s]),b=fmWLL([FM.c[0]+W/2/s,FM.c[1]-H/2/s]),my=FM.intSeq;
- Promise.all(ks.map(k=>{const v=c.svc[k];return fetch(c.base+v.path+'/MapServer/identify?f=json&geometryType=esriGeometryPoint&sr=4326&returnGeometry=true&tolerance=12&geometry='+ll[1].toFixed(7)+'%2C'+ll[0].toFixed(7)+'&mapExtent='+[a[1],a[0],b[1],b[0]].map(x=>x.toFixed(7)).join('%2C')+'&imageDisplay='+Math.round(W)+'%2C'+Math.round(H)+'%2C96&layers='+encodeURIComponent('visible:'+(v.idl||v.lay).join(',')))
+ const jobs=[];ks.forEach(k=>fmUPaths(c.svc[k]).forEach(pth=>jobs.push({k,pth})));
+ Promise.all(jobs.map(({k,pth})=>{const v=c.svc[k];return fetch(c.base+pth+'/MapServer/identify?f=json&geometryType=esriGeometryPoint&sr=4326&returnGeometry=true&tolerance=12&geometry='+ll[1].toFixed(7)+'%2C'+ll[0].toFixed(7)+'&mapExtent='+[a[1],a[0],b[1],b[0]].map(x=>x.toFixed(7)).join('%2C')+'&imageDisplay='+Math.round(W)+'%2C'+Math.round(H)+'%2C96&layers='+encodeURIComponent('visible:'+(v.idl||v.lay).join(',')))
    .then(r=>r.ok?r.json():null).then(J=>((J&&J.results)||[]).map(x=>({k,x}))).catch(()=>[]);}))
  .then(R=>{if(my!==FM.intSeq)return;const all=[].concat(...R);if(!all.length){then();return;}
   const isPt=o=>o.x.geometryType==='esriGeometryPoint',best=all.find(isPt)||all[0],x=best.x,g=x.geometry||{},others=all.filter(o=>o!==best).map(o=>o.x.layerName).filter((n,i,A)=>n&&A.indexOf(n)===i).slice(0,4);
   const tgt=isPt(best)&&isFinite(+g.y)&&isFinite(+g.x)?{lat:+g.y,lng:+g.x,label:String(x.layerName||'utility').toLowerCase()}:null,at2=fmUAttrs(x.attributes||{});
   if(tgt)FM.selW=fmW(tgt.lat,tgt.lng);
-  const sv=c.svc[best.k].n,ln=String(x.layerName||'Utility').replace(/s$/,''),nm=new RegExp(sv+'|drain|sewer','i').test(ln)?ln:sv+' '+ln.charAt(0).toLowerCase()+ln.slice(1);
+  const sv=c.svc[best.k].n,ln=String(x.layerName||'Utility').replace(/ - (large|small) scale$/i,'').replace(/ Symbology$/i,' structure').replace(/s$/,''),nm=new RegExp(sv+'|drain|sewer','i').test(ln)?ln:sv+' '+ln.charAt(0).toLowerCase()+ln.slice(1);
   fmInfo('<b>'+esc(nm)+'</b> · '+esc(c.name)+' map'+(tgt?fmFrom(tgt):'')+(at2.length?'<div style="margin-top:4px">'+at2.map(esc).join(' · ')+'</div>':'')+
    (others.length?'<div style="opacity:.75;margin-top:2px">Also here: '+others.map(n=>esc(n.toLowerCase())).join(', ')+'</div>':'')+
    '<div style="opacity:.75;margin-top:3px">From the city’s records — position is approximate and elevations are the city’s, not ours. Not a locate.</div>',tgt);fmDraw();}).catch(()=>{if(my===FM.intSeq)then();});}

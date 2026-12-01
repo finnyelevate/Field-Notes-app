@@ -1,5 +1,30 @@
 # Elevate Field — Changelog
 
+## Build 35.15 — 2026-11-30 (all crews)
+Only `index.html` and this file changed. `sw.js` is the same as 34.1. **Includes 35.14** (the fix for house numbers, PIDs, monuments and points hidden under the city photo), which was not uploaded on its own; 35.13 was live when this was built.
+- **Two more cities for utilities: Mission and White Rock** — nine in all (Surrey, Delta, City of Langley, Township of Langley, Burnaby, Chilliwack, North Vancouver City, Mission, White Rock).
+  - **Mission:** storm mains, structures (manholes and catch basins), controls, outfalls, intakes, basin leads and ditches; sanitary mains and structures; water mains, leads, valves and hydrants. A tap on a main gives size, material, **up and down inverts, upstream and downstream manholes**, slope, length and drawing number; a tap on a manhole gives **rim, invert and its number**.
+  - **White Rock:** storm lines and manholes, sanitary lines and manholes, water mains and hydrants. A tap on a line gives pipe sizes and materials at both ends, **rims and inverts at both ends, upstream and downstream manholes** and grade; a tap on a manhole gives its rim, its number and how its position was fixed (e.g. "Regular survey").
+  - White Rock publishes lines and manholes as separate services, so it takes two pictures per ticked group there (four with Storm and Sanitary) where other cities take one. Still asked only after the map stops, at block level, at most one batch every 1.5 seconds.
+- **Zeros are left out.** Where a city records an invert, rim or slope as 0 (Mission does for some storm mains) the app now treats it as "not recorded" and doesn't show a misleading "invert 0 m".
+- Tap headings tidied for Mission: "Storm Main" where the city's layer is called "Storm Main - large scale".
+- Both cities checked on their real services from Finny's Chrome with the one-picture request: Mission answered in 0.1 to 0.4 s, White Rock in about 0.4 s; the field names above are from their real answers.
+- **Looked for and not found:** Coquitlam, Maple Ridge, Richmond, West Vancouver, Port Coquitlam, New Westminster, Port Moody and Pitt Meadows — their map servers are not at any address I could guess, so each needs its viewer opened to find it. District of North Vancouver's server answers but its utility service needs a sign-in. Vancouver and Abbotsford still need the different drawing method.
+- Tests: Site map suite 282 checks (10 new: city picking for the two cities, Mission's pictures and field names incl. the zero rule, White Rock's four pictures, a tap asking all four services, six with Water); real-browser-with-service-worker 9; note-loss 23; symbol snap 20; storage 12 — all green.
+- **Not re-run: the 116-check upload suite.** The upload code is untouched.
+- **Not checked by eye:** Mission's and White Rock's lines on the map, or on a real phone. Mission's water tap answers were not sampled.
+
+## Build 35.14 — 2026-11-30 (all crews)
+Only `index.html` and this file changed. `sw.js` is the same as 34.1. Built on 35.13, which is live.
+- **Fix: with City photo ticked, house numbers and PIDs were hidden** (Finny, with a phone screenshot at 159A St: "It has a hard time showing addresses or PIDs when the city map is overlaid"). It was worse than that — **everything the app draws itself was under the photo**: house numbers, PID / plan labels, monuments and their numbers, imported and typed points, the SITE pin, job pins, the GPS dot and the scale bar. Only the picture layers (lot lines, utilities, street names) showed.
+- **Cause:** a layer-order mistake in 35.13. The app's drawing layer had no fixed place in the stack, so any picture layer could sit above it. That never mattered while the picture layers were see-through lines; the city photo is solid, so it covered the lot.
+- **Fix:** the picture layers are now one group and the drawing layer is always above all of them. Order from the bottom: usual aerial, city photo, lot and interest lines, utilities, street names — then house numbers, PIDs, monuments, points, pins and the GPS dot on top.
+- A side effect, for the better: point symbols and labels now draw over lot lines and utility lines, where before the lines crossed over them.
+- Checked in a real browser with a solid stand-in photo, before and after ticking City photo: monuments, point symbols and numbers, the SITE pin, the GPS dot, lot lines and the scale bar all stay visible on top of the photo.
+- Tests: Site map suite 272 checks (2 new: the layer order, and that the credit line, hint and Go to bar stay on top); real-browser-with-service-worker 9; note-loss 23; symbol snap 20; storage 12 — all green.
+- **Not re-run: the 116-check upload suite.** The upload code is untouched.
+- Not checked: on a real phone over Surrey's real photo. **This is the check 35.13 should have had** — its real-browser run counted requests and read the layer numbers but never looked at the picture.
+
 ## Build 35.13 — 2026-11-30 (all crews)
 Only `index.html` and this file changed. `sw.js` is the same as 34.1. Built on 35.12, which is live.
 - **City photo — Surrey's own 2025 air photo on the Site map** (Finny: "let's start on the crisper images for City of Surrey only for now", and "look at some of the improvements I made on the Elevate office, specifically to the aerial, so we don't have to redo the same work"). Done the same way as Office 1.49.0:
