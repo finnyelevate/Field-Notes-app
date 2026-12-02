@@ -4312,7 +4312,7 @@ const FM_PINS={};'IP LP OIB OIP OIPB OIPT OIPDLS OIPIPE OIPIPE2 OIPNS OLP OPIPE 
 const FM_COL=['#c6f432','#ffffff','#5eead4','#e0b184','#a5b4fc'];
 /* the point number beside a dot takes a lighter tint of the dot's colour, so it is not mistaken for the white PID / house-number / street text */
 function fmTint(col){const m=/^#([0-9a-f]{6})$/i.exec(col||'');if(!m)return '#fff';const n=parseInt(m[1],16);return '#'+[n>>16,(n>>8)&255,n&255].map(v=>Math.round(v+(255-v)*.45).toString(16).padStart(2,'0')).join('');}
-let FM={z:19,c:null,base:'esri',key:'',imgs:{},geo:null,gps:null,watch:null,sets:[],msg:[],selW:null,fail:0,ok:0,all:true,tap:0,uim:{},ureq:{},ufail:{},ulast:{},useq:0,uwait:500,utimer:0,tapAt:[0,0],say:'',onv:{}};
+let FM={z:19,c:null,base:'esri',key:'',imgs:{},geo:null,gps:null,watch:null,sets:[],msg:[],selW:null,fail:0,ok:0,all:true,tap:0,uim:{},ureq:{},uvec:{},uvreq:{},ufail:{},ulast:{},useq:0,uwait:500,utimer:0,tapAt:[0,0],say:'',onv:{}};
 let FMZ={ver:0,joinKey:'',monSel:null,
  lab:{f:[],box:null,want:null,seq:0,t:0,err:'',failAt:0},
  hp:{},
@@ -4493,14 +4493,15 @@ async function fmAddFiles(files){const S=FM.sets,msgs=[];
     if(!FM.geo&&!FM.gps){FM.c=fmW(X.lat,X.lng);FM.z=18;}}
   }catch(e){msgs.push({bad:true,t:'<b>'+esc(nm)+'</b> '+esc((e&&e.message)||'couldn’t be read')+'.'});}}
  FM.msg=msgs;fmLegDraw();fmDraw();}
-function fmVisible(){const out=[];FM.sets.forEach(s=>{if(s.hold)return;s.pts.forEach(p=>{if(FM.all||p.cls!=='topo')out.push({p,s});});});return out;}
-function fmLegDraw(){const el=$('fm-leg');if(!el)return;const S=FM.sets;let h='';
+function fmVisible(){const out=[];FM.sets.forEach(s=>{if(s.hold)return;if(!s.typed)fmFold(s.pts);s.pts.forEach(p=>{if(p.rep&&!FM.reps)return;if(FM.all||p.cls!=='topo')out.push({p,s});});});return out;}
+function fmLegDraw(){const el=$('fm-leg');if(!el)return;const S=FM.sets,nrep=fmFoldCount();let h='';
  if(S.length){h+=S.map(s=>'<span class="fm-chip"><i style="background:'+s.col+'"></i>'+esc(s.name)+' — '+(s.typed?s.pts.length+' point'+(s.pts.length===1?'':'s')+(FM.solo?', kept until you close the app':', kept with this note'):s.nc+' control, '+s.np+' pin'+(s.np===1?'':'s'))+(s.hold?' (not shown)':'')+' <a data-fmx="'+esc(s.name)+'" style="text-decoration:underline">'+(s.typed?'clear all':'remove')+'</a></span>').join('')+
-   '<label class="fm-cb"><input type="checkbox" id="fm-all" '+(FM.all?'checked':'')+'> Every point</label><div style="margin-top:3px;opacity:.75">our control (magenta) and found pins (black) are drawn as on your plans · untick “Every point” to see control and pins only</div>';}
+   '<label class="fm-cb"><input type="checkbox" id="fm-all" '+(FM.all?'checked':'')+'> Every point</label>'+(nrep?'<label class="fm-cb"><input type="checkbox" id="fm-reps" '+(FM.reps?'checked':'')+'> Repeat shots</label>':'')+'<div style="margin-top:3px;opacity:.75">our control (magenta), found pins (black) and the utilities we shot (storm green, sanitary red, water blue, poles orange) are drawn as on your plans · untick “Every point” to see control and pins only</div>'+(nrep?'<div style="margin-top:3px;opacity:.75">'+nrep+' repeat shot'+(nrep===1?'':'s')+' of control or pins '+(FM.reps?'shown':'hidden — each mark shows once, under its lowest point number')+'.</div>':'');}
  FM.msg.forEach(m=>{h+='<div style="margin-top:4px'+(m.bad?';color:var(--danger)':'')+'">'+m.t+'</div>';});
  h+='<div style="margin-top:4px;opacity:.8"><span style="color:#16a34a">▲</span> geodetic · <span style="color:#a855f7">▲</span> benchmark · <span style="color:#ef4444">▲</span> destroyed · <span style="color:#e09000;font-weight:800">━</span> lot line · <span style="color:#06b6d4;font-weight:800">━</span> interest line · <span style="color:#ca8a04">◆</span> typed · tap anything for details</div>';
  el.innerHTML=h;
  const a=$('fm-all');if(a)a.onchange=()=>{FM.all=a.checked;fmDraw();};
+ const rp=$('fm-reps');if(rp)rp.onchange=()=>{FM.reps=rp.checked;fmLegDraw();fmDraw();};
  el.querySelectorAll('[data-fmx]').forEach(b=>{b.onclick=()=>{if(FM.sets.some(x=>x.typed&&x.name===b.dataset.fmx)){if(FM.solo)FM.soloPts=[];else if(note){note.mapPts=[];store.put(note).catch(()=>{});}}FM.sets=FM.sets.filter(s=>s.name!==b.dataset.fmx);FM.msg=[];FM.selW=null;fmInfo('');fmLegDraw();fmDraw();};});
  el.querySelectorAll('[data-fmshow]').forEach(b=>{b.onclick=()=>{const s=FM.sets.find(x=>x.name===b.dataset.fmshow);if(!s)return;s.hold=false;FM.msg=[];FM.c=fmW(s.lat,s.lng);FM.z=17;fmLegDraw();fmDraw();};});}
 /* ---- Build 35.2: control drawn as on the plan and frame legend — SAME TABLE AND RENDERER RULES AS OFFICE 1.48.1 ----
@@ -4521,14 +4522,56 @@ function fmSymFor(code){const n=FM_SYMCODE[String(code||'').toUpperCase()];retur
 /* Build 35.3 (Office 1.48.2): our control — the symbols AutoMap puts on the CONTROL layer (hubs, nails, spikes) — in its own colour.
    Magenta, because green / purple / red are the province's monuments. Pins and posts stay #111. Label beside control takes the tint. */
 const FM_SYMINK={ICI_FTH:'#e600c0',ICM_FTH:'#e600c0'},FM_SYMTINT='#ff9df0';
-function fmSymLabelCol(name){return name&&FM_SYMINK[name]?FM_SYMTINT:'';}
+/* ---- Build 35.16: OUR utility shots drawn with their plan symbols — table and shapes copied from Office 1.50.0 ----
+   (project doc claude/office-build-1.50.0-spec.md; shapes = Office P50_SHAPE, read from the live Office file 2026-12-02.)
+   Code = first word of the description, as the AutoMap matches it. Size is relative to a control monument (= 1).
+   Extra primitives: ["a",cx,cy,r,a0,a1] arc · ["t",x,y,height,text] lettering (the H of a hydrant, the M of a meter).
+   Trees and plain ground / gutter / sidewalk shots stay dots on purpose (Finny: "leave the trees off… we would want to know what utilities we picked up"). */
+const FM_PUSHAPE={"C":[["l",-0.53,-0.0,-0.53,0.848],["l",-0.53,0.848,0.53,-0.0],["l",0.53,0.848,0.53,-0.0],["l",-0.53,0.848,0.53,0.848],["l",-0.53,-0.0,0.53,-0.0]],"CS":[["l",-0.781,-0.625,-0.781,0.625],["l",0.781,-0.625,-0.781,-0.625],["l",0.781,0.625,0.781,-0.625],["l",0.781,0.625,-0.781,0.625],["l",-0.781,0.0,0.781,0.0]],"CR":[["l",-0.724,-0.69,0.712,0.702],["c",0.0,0.0,1.0]],"D":[["c",0.0,0.0,1.0]],"W":[["l",-0.784,0.621,0.784,-0.621],["l",0.784,-0.621,0.784,0.621],["l",0.784,0.621,-0.784,-0.621],["l",-0.784,-0.621,-0.784,0.621]],"Y":[["l",0.0,-0.637,0.0,-1.0],["l",-0.817,0.0,-0.637,0.0],["l",0.0,0.637,0.0,0.817],["l",0.637,0.0,0.817,0.0],["c",0.0,0.0,0.637],["t",0,0,0.65,"H"]],"WM":[["l",-0.707,0.707,0.707,0.707],["l",0.707,0.707,0.707,-0.707],["l",0.707,-0.707,-0.707,-0.707],["l",-0.707,-0.707,-0.707,0.707],["t",0,0,0.7,"M"]],"GAS":[["l",-0.784,-0.621,-0.784,0.621],["l",0.784,0.621,-0.784,-0.621],["l",-0.784,0.621,0.784,-0.621],["l",0.784,-0.621,0.784,0.621]],"PE":[["c",0.0,0.0,0.5],["l",0.5,0.0,1.0,0.0],["l",-0.5,0.0,-1.0,0.0]],"PLE":[["l",0.672,-0.086,0.586,-0.171],["l",0.672,0.086,0.586,0.171],["l",0.152,0.0,0.636,0.0],["l",0.879,0.0,1.0,0.0],["l",0.758,-0.121,0.758,-0.242],["l",0.843,-0.086,0.929,-0.171],["l",0.843,0.086,0.929,0.171],["l",0.758,0.121,0.758,0.242],["l",0.0,-0.152,0.0,-0.303],["l",0.0,0.152,0.0,0.303],["c",0.0,0.0,0.152],["c",0.758,0.0,0.121]],"PLN":[["l",0.086,0.672,0.171,0.586],["l",-0.086,0.672,-0.171,0.586],["l",0.0,0.152,0.0,0.636],["l",0.0,0.879,0.0,1.0],["l",0.121,0.758,0.242,0.758],["l",0.086,0.843,0.171,0.929],["l",-0.086,0.843,-0.171,0.929],["l",-0.121,0.758,-0.242,0.758],["l",0.152,-0.0,0.303,-0.0],["l",-0.152,0.0,-0.303,0.0],["c",0.0,0.0,0.152],["c",0.0,0.758,0.121]],"PLS":[["l",-0.086,-0.672,-0.171,-0.586],["l",0.086,-0.672,0.171,-0.586],["l",-0.0,-0.152,-0.0,-0.636],["l",-0.0,-0.879,-0.0,-1.0],["l",-0.121,-0.758,-0.242,-0.758],["l",-0.086,-0.843,-0.171,-0.929],["l",0.086,-0.843,0.171,-0.929],["l",0.121,-0.758,0.242,-0.758],["l",-0.152,0.0,-0.303,0.0],["l",0.152,-0.0,0.303,-0.0],["c",0.0,0.0,0.152],["c",-0.0,-0.758,0.121]],"PLW":[["l",-0.672,0.086,-0.586,0.171],["l",-0.672,-0.086,-0.586,-0.171],["l",-0.152,0.0,-0.636,0.0],["l",-0.879,0.0,-1.0,0.0],["l",-0.758,0.121,-0.758,0.242],["l",-0.843,0.086,-0.929,0.171],["l",-0.843,-0.086,-0.929,-0.171],["l",-0.758,-0.121,-0.758,-0.242],["l",0.0,0.152,0.0,0.303],["l",-0.0,-0.152,-0.0,-0.303],["c",0.0,0.0,0.152],["c",-0.758,0.0,0.121]],"LE":[["c",0.759,0.007,0.12],["l",0.759,0.127,0.759,0.248],["l",0.759,-0.114,0.759,-0.234],["l",0.844,-0.078,0.929,-0.163],["l",0.674,-0.078,0.589,-0.163],["l",0.844,0.092,0.929,0.177],["l",0.674,0.092,0.589,0.177],["l",0.88,0.007,1.0,0.007],["c",0.007,0.007,0.188],["l",0.195,0.007,0.639,0.007]],"LN":[["c",-0.007,0.759,0.12],["l",-0.127,0.759,-0.248,0.759],["l",0.114,0.759,0.234,0.759],["l",0.078,0.844,0.163,0.929],["l",0.078,0.674,0.163,0.589],["l",-0.092,0.844,-0.177,0.929],["l",-0.092,0.674,-0.177,0.589],["l",-0.007,0.88,-0.007,1.0],["c",-0.007,0.007,0.188],["l",-0.007,0.195,-0.007,0.639]],"LS":[["c",0.007,-0.759,0.12],["l",0.127,-0.759,0.248,-0.759],["l",-0.114,-0.759,-0.234,-0.759],["l",-0.078,-0.844,-0.163,-0.929],["l",-0.078,-0.674,-0.163,-0.589],["l",0.092,-0.844,0.177,-0.929],["l",0.092,-0.674,0.177,-0.589],["l",0.007,-0.88,0.007,-1.0],["c",0.007,-0.007,0.188],["l",0.007,-0.195,0.007,-0.639]],"LW":[["c",-0.759,-0.007,0.12],["l",-0.759,-0.127,-0.759,-0.248],["l",-0.759,0.114,-0.759,0.234],["l",-0.844,0.078,-0.929,0.163],["l",-0.674,0.078,-0.589,0.163],["l",-0.844,-0.092,-0.929,-0.177],["l",-0.674,-0.092,-0.589,-0.177],["l",-0.88,-0.007,-1.0,-0.007],["c",-0.007,-0.007,0.188],["l",-0.195,-0.007,-0.639,-0.007]],"MGUY1":[["l",1.0,0.0,0.0,0.0],["a",0.486,0.0,0.486,90.0,270.0]],"TRAFSIG":[["l",0.934,-0.002,1.0,-0.003],["l",0.82,0.045,0.773,0.092],["l",0.914,0.045,0.961,0.092],["l",0.867,0.064,0.867,0.131],["a",0.867,-0.002,0.066,359.9,179.9],["l",0.629,0.045,0.582,0.092],["l",0.723,0.045,0.77,0.092],["l",0.676,0.065,0.677,0.131],["a",0.676,-0.002,0.066,359.9,179.9],["l",0.438,0.046,0.392,0.093],["l",0.532,0.046,0.58,0.093],["l",0.485,0.065,0.486,0.132],["a",0.485,-0.001,0.066,359.9,179.9],["l",0.104,-0.0,0.934,-0.002],["c",0.0,-0.0,0.104]]};FM_PUSHAPE.O=[["c",0,0,1]];
+const FM_PUCOL={stm:'#00a000',san:'#b00000',wat:'#0055ff',gas:'#c99700',tel:'#ea580c',oth:'#111'},FM_PUTINTS={stm:'#86efac',san:'#fca5a5',wat:'#93c5fd',gas:'#fde047',tel:'#fdba74',oth:''};
+/* name, shape, service, size, label as on the plan, legend wording, codes */
+const FM_PUROWS=[
+ ["CB","C","stm",1.6,"CB","catch basin, top entry","C CB CE CN CW"],["CBS","CS","stm",1.1,"CB","catch basin, side entry","CS CSE"],["CBR","CR","stm",0.75,"CB","catch basin, round","CBR CBROUND CR RCB"],
+ ["MHD","O","stm",0.75,"MHD","storm manhole","D"],["ICD","O","stm",0.6,"ICD","storm inspection chamber","DIC"],
+ ["MHS","O","san",0.75,"MHS","sanitary manhole","S"],["ICS","O","san",0.6,"ICS","sanitary inspection chamber","SIC"],["SV","W","san",0.8,"SV","sanitary valve","SV"],
+ ["HYD","Y","wat",1.55,"HYD","fire hydrant","FH FHTOP HY HYD"],["WV","W","wat",0.8,"WV","water valve","W WV"],["WM","WM","wat",1.2,"WM","water meter","WM"],
+ ["GV","GAS","gas",0.8,"GV","gas valve","GAS GV"],
+ ["TMH","O","tel",0.75,"","manhole (Telus, Hydro, Shaw, Bell or Rogers)","BCHMH BCTMH BMH HMH RMH SMH TMH"],
+ ["MH","O","oth",0.75,"MH","miscellaneous manhole","MH MMH"],["IC","O","oth",0.6,"IC","inspection chamber","IC"],["MV","W","oth",0.8,"MV","valve","ICV MV MW"],
+ ["PP","PE","tel",1.15,"PP","utility pole","P PP PE PPT PN PNE PSE PNSEW"],
+ ["PLE","PLE","tel",2,"PP","utility pole with light","PLE PLT"],["PLN","PLN","tel",2,"PP","utility pole with light","PLN"],["PLS","PLS","tel",2,"PP","utility pole with light","PLS"],["PLW","PLW","tel",2,"PP","utility pole with light","PLW PPLT"],
+ ["LE","LE","tel",2,"","street light, davit","LE"],["LN","LN","tel",2,"","street light, davit","LN"],["LS","LS","tel",2,"","street light, davit","LS"],["LW","LW","tel",2,"","street light, davit","LW"],
+ ["GUY","MGUY1","tel",1.5,"GUY","guy wire","GUY GY"],["SIG","TRAFSIG","tel",2.2,"","traffic lights","SIGNAL"]];
+const FM_PUCODE={},FM_PULAB={},FM_PUSVC={},FM_PUTINT={};
+FM_PUROWS.forEach(r=>{const n='U_'+r[0];FM_SYM[n]=FM_PUSHAPE[r[1]];FM_SYMSIZE[n]=r[3];FM_SYMNAME[n]=r[5];if(r[2]!=='oth')FM_SYMINK[n]=FM_PUCOL[r[2]];FM_PUTINT[n]=FM_PUTINTS[r[2]];FM_PULAB[n]=r[4];FM_PUSVC[n]=r[2];r[6].split(' ').forEach(c=>{if(!FM_SYMCODE[c]&&!FM_PUCODE[c])FM_PUCODE[c]=n;});});
+function fmPuFor(code){const n=FM_PUCODE[String(code||'').toUpperCase()];return n&&FM_SYM[n]?n:null;}
+function fmSymLabelCol(name){if(name&&FM_PUSVC[name])return FM_PUTINT[name]||'';return name&&FM_SYMINK[name]?FM_SYMTINT:'';}
+/* ---- 35.16: the tag number beside our control (Office 1.50.1) — "100 OCN 4563". Codes whose AutoMap text plots the rest of the description. ---- */
+const FM_TAGCODE={OCN:1,OCNT:1,OPM:1,ORLT:1,MON:1,MONUMENT:1,OCM:1,OMON:1};
+function fmTag(p){if(!p||!FM_TAGCODE[String(p.code||'').toUpperCase()])return '';const d=String(p.desc||'').trim(),c=String(p.code);if(d.toUpperCase().indexOf(c.toUpperCase())!==0)return '';const r=d.slice(c.length).replace(/^[\s,;:#-]+/,'').replace(/\s+/g,' ').trim();if(!r)return '';return ' '+(r.length>16?r.slice(0,15)+'…':r);}
+/* ---- 35.16: one mark, one symbol (Office 1.50.2 / 1.50.3) ----
+   A control point or pin shot more than once (100, then 1000 and 2000 by GPS…) shows once, under its lowest point number.
+   Same class within 5 cm = the same mark (Finny: "within 5 cm… our tolerance would be 5 cm or under"). Topo and utility shots
+   are never folded. The file is not changed; the tap line lists the others and "Repeat shots" shows them all. */
+const FM_FOLD=0.05;
+function fmFoldNum(p){const t=String(p.pt==null?'':p.pt).trim();return /^\d+$/.test(t)?+t:Infinity;}
+function fmFold(list){if(!list||list._fold===FM_FOLD)return list;const G={},cell=FM_FOLD,key=(i,j)=>i+'|'+j,C=[];
+ list.forEach(p=>{delete p.rep;delete p.reps;if((p.cls!=='ctl'&&p.cls!=='pin')||!isFinite(p.N)||!isFinite(p.E))return;p._g=-1;C.push(p);const k=key(Math.floor(p.E/cell),Math.floor(p.N/cell));(G[k]=G[k]||[]).push(p);});
+ let gid=0;C.forEach(p=>{if(p._g>=0)return;const id=gid++,st=[p];p._g=id;while(st.length){const a=st.pop(),ci=Math.floor(a.E/cell),cj=Math.floor(a.N/cell);
+   for(let i=ci-1;i<=ci+1;i++)for(let j=cj-1;j<=cj+1;j++)(G[key(i,j)]||[]).forEach(b=>{if(b._g>=0||b.cls!==a.cls)return;if(Math.hypot(a.E-b.E,a.N-b.N)<=FM_FOLD){b._g=id;st.push(b);}});}});
+ const by={};C.forEach(p=>{(by[p._g]=by[p._g]||[]).push(p);delete p._g;});
+ Object.keys(by).forEach(k=>{const g=by[k];if(g.length<2)return;g.sort((a,b)=>{const d=fmFoldNum(a)-fmFoldNum(b);return d||(isFinite(fmFoldNum(a))?0:String(a.pt)<String(b.pt)?-1:1);});const lead=g[0];lead.reps=g.slice(1);lead.reps.forEach(q=>{q.rep=lead;});});
+ try{Object.defineProperty(list,'_fold',{value:FM_FOLD,writable:true,configurable:true,enumerable:false});}catch(e){list._fold=FM_FOLD;}return list;}
+function fmFoldCount(){let n=0;FM.sets.forEach(s=>{if(s.hold||s.typed)return;fmFold(s.pts);s.pts.forEach(p=>{if(p.rep)n++;});});return n;}
+function fmAlso(p){if(p.reps&&p.reps.length)return ' · also shot as '+p.reps.map(x=>'<b>'+esc(String(x.pt))+'</b>').join(', ')+' (same mark, within 5 cm)'+(FM.reps?'':' — shown once, under the lowest number');if(p.rep)return ' · a repeat shot of <b>'+esc(String(p.rep.pt))+'</b>';return '';}
 function fmSymLegend(code){const n=fmSymFor(code);return n&&FM_SYMNAME[n]?FM_SYMNAME[n]:'';}
 /* R = 7 px (the provincial triangles' size) × the legend size. Two passes: white first — 3.1 px under lines and outlines,
    1.8 px round filled shapes, closed outlines filled white (the plan's wipeout) — then the symbol in #111 at 1.3 px.
    Selected: one light-blue ring 5 px outside the symbol. `ring` (the points file's colour) is no longer drawn. */
 function fmSym(g,x,y,R,name,ring,sel){const P=FM_SYM[name];if(!P)return false;const r=R*(FM_SYMSIZE[name]||1),X=v=>x+v*r,Y=v=>y-v*r,rad=Math.PI/180;
  const path=p=>{const k=p[0];g.beginPath();
-  if(k==='l'){g.moveTo(X(p[1]),Y(p[2]));g.lineTo(X(p[3]),Y(p[4]));return 'o';}
+  if(k==='l'||k==='w'){g.moveTo(X(p[1]),Y(p[2]));g.lineTo(X(p[3]),Y(p[4]));return 'o';}
+  if(k==='a'){g.arc(X(p[1]),Y(p[2]),p[3]*r,-p[4]*rad,-p[5]*rad,true);return 'o';}
   if(k==='c'){g.arc(X(p[1]),Y(p[2]),p[3]*r,0,2*Math.PI);return 'c';}
   if(k==='d'){g.arc(X(p[1]),Y(p[2]),p[3]*r,0,2*Math.PI,false);if(p[4]>0)g.arc(X(p[1]),Y(p[2]),p[4]*r,0,2*Math.PI,true);return 'f';}
   if(k==='s'){const a0=-p[5]*rad,a1=-p[6]*rad;g.arc(X(p[1]),Y(p[2]),p[3]*r,a0,a1,true);if(p[4]>0)g.arc(X(p[1]),Y(p[2]),p[4]*r,a1,a0,false);else g.lineTo(X(p[1]),Y(p[2]));g.closePath();return 'f';}
@@ -4537,27 +4580,27 @@ function fmSym(g,x,y,R,name,ring,sel){const P=FM_SYM[name];if(!P)return false;co
   return '';};
  g.save();g.setLineDash([]);g.lineJoin='round';g.lineCap='round';
  g.fillStyle='#fff';g.strokeStyle='#fff';
- P.forEach(p=>{const t=path(p);if(t==='f'){g.lineWidth=1.8;g.fill('evenodd');g.stroke();}else if(t==='c'){g.lineWidth=3.1;g.fill();g.stroke();}else if(t==='o'){g.lineWidth=3.1;g.stroke();}});
- {const ink=FM_SYMINK[name]||'#111';g.fillStyle=ink;g.strokeStyle=ink;}g.lineWidth=1.3;
- P.forEach(p=>{const t=path(p);if(t==='f')g.fill('evenodd');else if(t)g.stroke();});
+ P.forEach(p=>{if(p[0]==='t')return;const t=path(p);if(t==='f'){g.lineWidth=1.8;g.fill('evenodd');g.stroke();}else if(t==='c'){g.lineWidth=3.1;g.fill();g.stroke();}else if(t==='o'){g.lineWidth=3.1;g.stroke();}});
+ {const ink=FM_SYMINK[name]||'#111';g.fillStyle=ink;g.strokeStyle=ink;}g.lineWidth=FM_PUSVC[name]?1.6:1.3;
+ P.forEach(p=>{if(p[0]==='t'){g.font='bold '+Math.max(7,Math.round(p[3]*r*1.5))+'px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(p[4],X(p[1]),Y(p[2])+0.5);return;}const t=path(p);if(t==='f')g.fill('evenodd');else if(t)g.stroke();});
  if(sel){g.beginPath();g.arc(x,y,r+5,0,2*Math.PI);g.lineWidth=2.5;g.strokeStyle='#22d3ee';g.stroke();}
  g.restore();return true;}
-function fmPtsDraw(g,W,H){const L=fmVisible(),rank={topo:0,pin:1,typed:1,ctl:2};L.sort((a,b)=>rank[a.p.cls]-rank[b.p.cls]);const lab=FM.z>=18;
+function fmPtsDraw(g,W,H){const L=fmVisible(),rank={topo:0,pin:2,typed:2,ctl:3},rk=p=>p.cls==='topo'&&fmPuFor(p.code)?1:rank[p.cls];L.sort((a,b)=>rk(a.p)-rk(b.p));const lab=FM.z>=18;
  /* Build 35.4: every point carries its number. A dense topo file would bury the map, so with more than 250 uncoded points
     in view their numbers wait until zoom 19.5; control, pins and typed points are always numbered from zoom 18. */
- let nTopo=0;L.forEach(x=>{if(x.p.cls==='topo'){const q=fmXY(x.p.w,W,H);if(q[0]>=0&&q[1]>=0&&q[0]<=W&&q[1]<=H)nTopo++;}});const topoLab=nTopo<=250||FM.z>=19.5;
+ let nTopo=0;L.forEach(x=>{if(x.p.cls==='topo'&&!fmPuFor(x.p.code)){const q=fmXY(x.p.w,W,H);if(q[0]>=0&&q[1]>=0&&q[0]<=W&&q[1]<=H)nTopo++;}});const topoLab=nTopo<=250||FM.z>=19.5;
  L.forEach(x=>{const p=x.p,q=fmXY(p.w,W,H);if(q[0]<-20||q[1]<-20||q[0]>W+20||q[1]>H+20)return;const sel=FM.selW===p.w;
   /* control and found posts: the symbol from the plan legend; anything without one (OIPT, topo shots, typed points) as before */
-  const sym=(p.cls==='ctl'||p.cls==='pin')?fmSymFor(p.code):null;
+  const sym=(p.cls==='ctl'||p.cls==='pin')?fmSymFor(p.code):(p.cls==='topo'?fmPuFor(p.code):null),isU=!!(sym&&FM_PUSVC[sym]);
   if(sym)fmSym(g,q[0],q[1],7,sym,x.s.col,sel);
   else{g.lineWidth=sel?3:(p.cls==='typed'?1.5:1.2);g.strokeStyle=(sel||p.cls!=='typed')?'#111':'#fff';g.fillStyle=x.s.col;g.beginPath();
    if(p.cls==='ctl'){g.moveTo(q[0],q[1]-7);g.lineTo(q[0]+6.5,q[1]+5);g.lineTo(q[0]-6.5,q[1]+5);g.closePath();}else if(p.cls==='typed'){g.moveTo(q[0],q[1]-7.5);g.lineTo(q[0]+7.5,q[1]);g.lineTo(q[0],q[1]+7.5);g.lineTo(q[0]-7.5,q[1]);g.closePath();}else g.arc(q[0],q[1],p.cls==='pin'?4.5:3.2,0,7);
    g.fill();g.stroke();}
-  if((sel||(lab&&(p.cls!=='topo'||topoLab)))){const t=p.pt+(FM.z>=19.5&&p.code?' '+p.code:''),dx=sym?(sel?Math.max(10,7*(FM_SYMSIZE[sym]||1)+9):10):8;g.font='bold 12px sans-serif';g.textAlign='left';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=3.5;g.strokeStyle='rgba(0,0,0,.9)';g.strokeText(t,q[0]+dx,q[1]);g.fillStyle=fmSymLabelCol(sym)||(sym?'#fff':fmTint(x.s.col));g.fillText(t,q[0]+dx,q[1]);}});}
-function fmPtsPick(at){if(!FM.sets.length)return false;const [W,H]=fmSize();let best=null,bd=16;const rank={ctl:0,pin:1,typed:1,topo:2};
- fmVisible().forEach(x=>{const q=fmXY(x.p.w,W,H),d=Math.hypot(q[0]-at[0],q[1]-at[1]);if(d<=16&&(!best||rank[x.p.cls]<rank[best.p.cls]||(rank[x.p.cls]===rank[best.p.cls]&&d<bd))){best=x;bd=d;}});
+  if((sel||(lab&&(p.cls!=='topo'||isU||topoLab)))){const t=p.pt+(FM.z>=19.5?(isU?(FM_PULAB[sym]?' '+FM_PULAB[sym]:''):(p.code?' '+p.code+fmTag(p):'')):''),dx=sym?(sel?Math.max(10,7*(FM_SYMSIZE[sym]||1)+9):Math.max(10,7*(FM_SYMSIZE[sym]||1)+4)):8;g.font='bold 12px sans-serif';g.textAlign='left';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=3.5;g.strokeStyle='rgba(0,0,0,.9)';g.strokeText(t,q[0]+dx,q[1]);g.fillStyle=fmSymLabelCol(sym)||(sym?'#fff':fmTint(x.s.col));g.fillText(t,q[0]+dx,q[1]);}});}
+function fmPtsPick(at){if(!FM.sets.length)return false;const [W,H]=fmSize();let best=null,bd=16;const rank={ctl:0,pin:1,typed:1,topo:3},rk=p=>p.cls==='topo'&&fmPuFor(p.code)?2:rank[p.cls];
+ fmVisible().forEach(x=>{const q=fmXY(x.p.w,W,H),d=Math.hypot(q[0]-at[0],q[1]-at[1]);if(d<=16&&(!best||rk(x.p)<rk(best.p)||(rk(x.p)===rk(best.p)&&d<bd))){best=x;bd=d;}});
  if(!best)return false;const p=best.p;FM.selW=p.w;FMZ.monSel=null;
- fmInfo('<b>'+esc(String(p.pt))+'</b> '+esc(p.desc||'(no description)')+' — '+(p.cls==='ctl'?'survey control':p.cls==='pin'?'found pin / post':p.cls==='typed'?'typed coordinate':(p.desc?'shot':'point'))+((p.cls==='ctl'||p.cls==='pin')&&fmSymLegend(p.code)?' — on the plan: '+esc(fmSymLegend(p.code)):'')+' · from <b>'+esc(best.s.name)+'</b>'+fmFrom(p)+'<br><span class="mono">N '+p.N.toFixed(3)+'  E '+p.E.toFixed(3)+(isFinite(p.Z)?'  Z '+p.Z.toFixed(3):'')+'</span>',{lat:p.lat,lng:p.lng,label:'point '+p.pt,typed:p.ti});
+ fmInfo('<b>'+esc(String(p.pt))+'</b> '+esc(p.desc||'(no description)')+' — '+(p.cls==='ctl'?'survey control':p.cls==='pin'?'found pin / post':p.cls==='typed'?'typed coordinate':(p.cls==='topo'&&fmPuFor(p.code)?'utility shot':(p.desc?'shot':'point')))+((p.cls==='ctl'||p.cls==='pin')&&fmSymLegend(p.code)?' — on the plan: '+esc(fmSymLegend(p.code)):(p.cls==='topo'&&fmPuFor(p.code)?' — on the plan: '+esc(FM_SYMNAME[fmPuFor(p.code)]):''))+fmAlso(p)+' · from <b>'+esc(best.s.name)+'</b>'+fmFrom(p)+'<br><span class="mono">N '+p.N.toFixed(3)+'  E '+p.E.toFixed(3)+(isFinite(p.Z)?'  Z '+p.Z.toFixed(3):'')+'</span>',{lat:p.lat,lng:p.lng,label:'point '+p.pt,typed:p.ti});
  fmDraw();return true;}
 /* ---- our existing jobs: read from the jobs master in SharePoint with the crew's Microsoft sign-in ---- */
 function fmCsvRows(text){const out=[];let row=[],cur='',q=false;
@@ -4632,12 +4675,74 @@ const FM_UTIL=[
   svc:{ustm:{n:'Storm',path:'EngineeringPublicWorks',lay:[46,54,55,58,59,60,65]},usan:{n:'Sanitary',path:'EngineeringPublicWorks',lay:[33,37,38]},uwat:{n:'Water',path:'EngineeringPublicWorks',lay:[4,6,9,18,19]}}},
  {id:'whiterock',name:'City of White Rock',short:'White Rock',box:[49.0,-122.857,49.0315,-122.778],base:'https://maps.whiterockcity.ca/server/rest/services/opendata/',
   svc:{ustm:{n:'Storm',path:['Storm_Lines','Storm_Manholes'],lay:[0]},usan:{n:'Sanitary',path:['Sanitary_Lines','Sanitary_Manholes'],lay:[0]},uwat:{n:'Water',path:['Water_Mains','Fire_Hydrants'],lay:[0]}}}];
+/* Build 35.16: a second kind of source — a city's OPEN DATA records (kind 'ods'), drawn by the app itself.
+   Vancouver has no public map picture for utilities but publishes the records under its Open Government Licence
+   (opendata.vancouver.ca, checked 2026-12-02). One request per dataset for the view + margin; the lines and points are kept
+   and re-used while the map stays inside that box. `svc` says which tick box a dataset belongs to; `by` names the field that
+   splits one dataset between Storm / Sanitary / Combined (combined sewers show with either box). */
+FM_UTIL.push({id:'vancouver',name:'City of Vancouver',short:'Vancouver',kind:'ods',box:[49.198,-123.225,49.317,-123.023],base:'https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/',
+ svc:{ustm:{n:'Storm'},usan:{n:'Sanitary'},uwat:{n:'Water'}},
+ data:[{ds:'sewer-mains',n:'sewer main',by:'effluent_type',geo:'geom'},{ds:'sewer-manholes',n:'manhole',by:'type',geo:'geom',sh:'mh'},{ds:'sewer-catch-basins',n:'catch basin',svc:'ustm',geo:'geom',sh:'cb'},
+  {ds:'water-distribution-mains',n:'water main',svc:'uwat',geo:'geom'},{ds:'water-hydrants',n:'hydrant',svc:'uwat',geo:'geom',sh:'hy'},{ds:'water-control-valves',n:'water valve',svc:'uwat',geo:'geom',sh:'vl'}]});
+/* Build 35.16: four more map-picture cities (checked from Finny's Chrome 2026-12-02): Coquitlam, Maple Ridge, Port Coquitlam, Port Moody.
+   Some of their structures only draw from about zoom 18 (the city's own scale limits). */
+FM_UTIL.push(
+ {id:'coquitlam',name:'City of Coquitlam',short:'Coquitlam',box:[49.215,-122.895,49.36,-122.70],base:'https://geodata.coquitlam.ca/arcgis/rest/services/DynamicServices/',
+  svc:{ustm:{n:'Storm',path:'Drainage',lay:[0,1,2,3,4,8,9,10,11]},usan:{n:'Sanitary',path:'Sanitary',lay:[1,4,8,9]},uwat:{n:'Water',path:'Water',lay:[2,6,7,8,9]}}},
+ {id:'mapleridge',name:'City of Maple Ridge',short:'Maple Ridge',box:[49.2,-122.655,49.30,-122.40],base:'https://geoservices.mapleridge.ca/server/rest/services/RidgeViewData/',
+  svc:{ustm:{n:'Storm',path:'Utilites',lay:[14,15,16,17,20,21]},usan:{n:'Sanitary',path:'Utilites',lay:[24,25,26,27,28]},uwat:{n:'Water',path:'Utilites',lay:[30,31]}}},
+ {id:'poco',name:'City of Port Coquitlam',short:'Port Coquitlam',box:[49.215,-122.805,49.285,-122.725],base:'https://maps.portcoquitlam.ca/server/rest/services/',
+  svc:{ustm:{n:'Storm',path:'DynamicData_UtilityNetworks',lay:[12,13,14,15,16,17,18,19,20]},usan:{n:'Sanitary',path:'DynamicData_UtilityNetworks',lay:[2,105,3,5,6,101,7]},uwat:{n:'Water',path:'DynamicData_UtilityNetworks',lay:[25,28,33,106]}}},
+ {id:'portmoody',name:'City of Port Moody',short:'Port Moody',box:[49.272,-122.895,49.325,-122.82],base:'https://view.portmoody.ca/server/rest/services/',
+  svc:{ustm:{n:'Storm',path:'Viewport_External_Layers',lay:[95,97,98,99,100,101,102,104]},usan:{n:'Sanitary',path:'Viewport_External_Layers',lay:[81,86,88,89,90,92]},uwat:{n:'Water',path:'Viewport_External_Layers',lay:[58,60,75]}}});
+/* Abbotsford publishes its engineering layers as records on ArcGIS Online (api 'ags'), not as a map picture — drawn by the app like Vancouver.
+   `hide` = fields that are only code numbers in the records and would mean nothing on site. */
+FM_UTIL.push({id:'abbotsford',name:'City of Abbotsford',short:'Abbotsford',kind:'ods',api:'ags',src:'public records',box:[49.0,-122.46,49.135,-122.07],base:'https://services8.arcgis.com/ZYlQy38aWlfDG1Qh/arcgis/rest/services/Engineering_Layers_External_Feature/FeatureServer/',
+ hide:/SUBTYPE|STATUS|OWNER|MATERIAL|SAP|CAPITAL|USER|DATE|GLOBALID|OBJECTID|SHAPE/i,svc:{ustm:{n:'Storm'},usan:{n:'Sanitary'},uwat:{n:'Water'}},
+ data:[{ds:'207',n:'storm main',full:1,svc:'ustm'},{ds:'206',n:'culvert',full:1,svc:'ustm'},{ds:'204',n:'storm manhole',full:1,svc:'ustm',sh:'mh'},{ds:'205',n:'catch basin',full:1,svc:'ustm',sh:'cb'},
+  {ds:'214',n:'sanitary main',full:1,svc:'usan'},{ds:'212',n:'sanitary manhole',full:1,svc:'usan',sh:'mh'},
+  {ds:'186',n:'water main',full:1,svc:'uwat'},{ds:'181',n:'hydrant',full:1,svc:'uwat',sh:'hy'},{ds:'179',n:'water valve',full:1,svc:'uwat',sh:'vl'}]});
+function fmVUrl(uc,d,a,b){if(uc.api==='ags')return uc.base+d.ds+'/query?where=1%3D1&geometry='+[a[1],a[0],b[1],b[0]].map(x=>x.toFixed(6)).join('%2C')+'&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=*&outSR=4326&resultRecordCount=2000&f=geojson';
+ return uc.base+d.ds+'/exports/geojson?limit=3000&where='+encodeURIComponent('in_bbox('+d.geo+','+a[0].toFixed(6)+','+a[1].toFixed(6)+','+b[0].toFixed(6)+','+b[1].toFixed(6)+')');}
+const FM_VCOL={ustm:'#00a000',usan:'#b00000',ucmb:'#a05a00',uwat:'#0055ff'},FM_VNAME={ustm:'Storm',usan:'Sanitary',ucmb:'Combined',uwat:'Water'};
+function fmVSvc(d,props){if(d.svc)return d.svc;const v=String((props||{})[d.by]||'').toLowerCase();return /comb/.test(v)?'ucmb':/storm|drain/.test(v)?'ustm':/san/.test(v)?'usan':'ucmb';}
+function fmVShown(k){return k==='ucmb'?(fmUOn('ustm')||fmUOn('usan')):fmUOn(k);}
+function fmVWanted(uc){if(!uc||uc.kind!=='ods'||!fmUOn('util')||FM.z<FM_UMINZ)return [];return uc.data.filter(d=>d.svc?fmUOn(d.svc):(fmUOn('ustm')||fmUOn('usan')));}
+function fmVParse(d,J){const out=[];((J&&J.features)||[]).forEach(f=>{const g=f.geometry;if(!g)return;const P=f.properties||{},k=fmVSvc(d,P),W=c=>fmW(+c[1],+c[0]);
+  if(g.type==='Point')out.push({t:'P',w:W(g.coordinates),ll:[+g.coordinates[1],+g.coordinates[0]],k,d,P});
+  else if(g.type==='MultiPoint')g.coordinates.forEach(c=>out.push({t:'P',w:W(c),ll:[+c[1],+c[0]],k,d,P}));
+  else if(g.type==='LineString')out.push({t:'L',w:g.coordinates.map(W),k,d,P});
+  else if(g.type==='MultiLineString')g.coordinates.forEach(L=>out.push({t:'L',w:L.map(W),k,d,P}));});return out;}
+function fmVAsk(uc){const [W,H]=fmSize(),v=fmUView(W,H,0),box=fmUView(W,H,0.3),a=fmWLL([box[0],box[3]]),b=fmWLL([box[2],box[1]]);
+ fmVWanted(uc).forEach(d=>{const r=FM.uvreq[d.ds];if(r&&r.city===uc.id&&r.box[0]<=v[0]&&r.box[1]<=v[1]&&r.box[2]>=v[2]&&r.box[3]>=v[3])return;
+  FM.ulast[uc.id]=Date.now();const seq=++FM.useq,url=fmVUrl(uc,d,[Math.min(a[0],b[0]),Math.min(a[1],b[1])],[Math.max(a[0],b[0]),Math.max(a[1],b[1])]);
+  FM.uvreq[d.ds]={url,box,city:uc.id,seq};
+  fetch(url).then(r=>{if(!r.ok)throw 0;return r.json();}).then(J=>{const cur=FM.uvreq[d.ds];if(!cur||cur.seq!==seq)return;FM.uvec[d.ds]={box,city:uc.id,feats:fmVParse(d,J),more:((J&&J.features)||[]).length>=(uc.api==='ags'?2000:3000)};delete FM.ufail[uc.id];fmDraw();})
+   .catch(()=>{const cur=FM.uvreq[d.ds];if(!cur||cur.seq!==seq)return;delete FM.uvreq[d.ds];FM.ufail[uc.id]=Date.now();fmDraw();setTimeout(fmDraw,21000);});});}
+function fmVFeats(){const out=[];Object.keys(FM.uvec).forEach(ds=>FM.uvec[ds].feats.forEach(f=>{if(fmVShown(f.k))out.push(f);}));return out;}
+/* drawn on the app's own layer: lines with a white edge in the service colour; city points as plain filled marks
+   (round = manhole, square = catch basin, diamond = hydrant, triangle = valve) so they are never mistaken for OUR shots, which use the plan symbols */
+function fmVDraw(g,W,H){const F=fmVFeats();if(!F.length)return;g.save();g.lineJoin='round';g.lineCap='round';g.setLineDash([]);
+ const line=(f,wd,col)=>{g.beginPath();let on=false;f.w.forEach(w=>{const q=fmXY(w,W,H);if(!on){g.moveTo(q[0],q[1]);on=true;}else g.lineTo(q[0],q[1]);});g.lineWidth=wd;g.strokeStyle=col;g.stroke();};
+ F.forEach(f=>{if(f.t==='L')line(f,4.6,'rgba(255,255,255,.9)');});F.forEach(f=>{if(f.t==='L')line(f,2.2,FM_VCOL[f.k]);});
+ F.forEach(f=>{if(f.t!=='P')return;const q=fmXY(f.w,W,H);if(q[0]<-10||q[1]<-10||q[0]>W+10||q[1]>H+10)return;const sel=FM.selW===f.w,r=sel?6.5:4.6,sh=f.d.sh;g.beginPath();
+  if(sh==='cb')g.rect(q[0]-r*0.85,q[1]-r*0.85,r*1.7,r*1.7);else if(sh==='hy'){g.moveTo(q[0],q[1]-r*1.2);g.lineTo(q[0]+r*1.2,q[1]);g.lineTo(q[0],q[1]+r*1.2);g.lineTo(q[0]-r*1.2,q[1]);g.closePath();}
+  else if(sh==='vl'){g.moveTo(q[0],q[1]-r);g.lineTo(q[0]+r,q[1]+r*0.8);g.lineTo(q[0]-r,q[1]+r*0.8);g.closePath();}else g.arc(q[0],q[1],r,0,2*Math.PI);
+  g.fillStyle=FM_VCOL[f.k];g.fill();g.lineWidth=sel?3:1.8;g.strokeStyle=sel?'#22d3ee':'#fff';g.stroke();});g.restore();}
+function fmVPick(at,c){const [W,H]=fmSize(),F=fmVFeats();let best=null,bd=14;
+ F.forEach(f=>{if(f.t!=='P')return;const q=fmXY(f.w,W,H),d=Math.hypot(q[0]-at[0],q[1]-at[1]);if(d<bd){bd=d;best=f;}});
+ if(!best){bd=10;F.forEach(f=>{if(f.t!=='L')return;for(let i=1;i<f.w.length;i++){const a=fmXY(f.w[i-1],W,H),b=fmXY(f.w[i],W,H),dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((at[0]-a[0])*dx+(at[1]-a[1])*dy)/L2)),d=Math.hypot(at[0]-(a[0]+t*dx),at[1]-(a[1]+t*dy));if(d<bd){bd=d;best=f;}}});}
+ if(!best)return false;const nm=best.d.full||best.d.svc&&/water|hydrant/.test(best.d.n)?best.d.n:(best.d.ds==='sewer-catch-basins'?best.d.n:FM_VNAME[best.k].toLowerCase()+' '+best.d.n),tgt=best.t==='P'?{lat:best.ll[0],lng:best.ll[1],label:nm}:null,A={};
+ Object.keys(best.P).forEach(k=>{const v=best.P[k];if(v==null||typeof v==='object'||/^geo_/.test(k)||k===best.d.by||(c.hide&&c.hide.test(k)))return;A[k.replace(/_/g,' ')]=v;});const at2=fmUAttrs(A);
+ FM.selW=best.t==='P'?best.w:null;FMZ.monSel=null;
+ fmInfo('<b>'+esc(nm.charAt(0).toUpperCase()+nm.slice(1))+'</b> · '+esc(c.name)+' '+(c.src||'open data')+(tgt?fmFrom(tgt):'')+(at2.length?'<div style="margin-top:4px">'+at2.map(esc).join(' · ')+'</div>':'')+
+  '<div style="opacity:.75;margin-top:3px">From the city’s records — position is approximate and elevations are the city’s, not ours. Not a locate.'+(best.t==='L'&&c.id==='vancouver'?' The city’s open data gives no inverts or size for sewer mains.':'')+'</div>',tgt);fmDraw();return true;}
+const FM_UWHERE=FM_UTIL.map(c=>c.short).join(', ').replace(/, ([^,]*)$/,' and $1');
 /* a group's services as a list, whether the city has one or several */
 function fmUPaths(v){return Array.isArray(v.path)?v.path:[v.path];}
-const FM_UWHERE=FM_UTIL.map(c=>c.short).join(', ').replace(/, ([^,]*)$/,' and $1');
 /* the city's dark green / dark red / blue lines get a thin white glow so they read on the air photo */
 const FM_UFILTER='drop-shadow(0 0 1.5px rgba(255,255,255,.95))';
-const FM_UKEYS=['ustm','usan','uwat'],FM_UDEF={util:false,ustm:true,usan:true,uwat:false,uphoto:false},FM_PHOTOMINZ=16,FM_UMINZ=17;   /* 35.11: block level only (Finny: "We don't need to see all utilities when it's zoomed out. Typically we just want to see it when it's at a block level") */
+const FM_UKEYS=['ustm','usan','uwat'],FM_UDEF={util:false,ustm:true,usan:true,uwat:false,uphoto:true}   /* 35.16: city photo ON by default where a city has one (Office 1.50.0); an untick is remembered */,FM_PHOTOMINZ=16,FM_UMINZ=17;   /* 35.11: block level only (Finny: "We don't need to see all utilities when it's zoomed out. Typically we just want to see it when it's at a block level") */
 const fmUOn=k=>{if(FM.onv[k]===undefined){FM.onv[k]=FM_UDEF[k];try{const v=localStorage.getItem('efn-fm'+k);if(v==='1')FM.onv[k]=true;else if(v==='0')FM.onv[k]=false;}catch(e){}}return FM.onv[k];};
 function fmUCity(lat,lng){const A=c=>(c.box[2]-c.box[0])*(c.box[3]-c.box[1]);return FM_UTIL.filter(c=>lat>=c.box[0]&&lat<=c.box[2]&&lng>=c.box[1]&&lng<=c.box[3]).sort((p,q)=>A(p)-A(q))[0]||null;}
 function fmUHere(){if(!FM.c)return null;const ll=fmWLL(FM.c);return fmUCity(ll[0],ll[1]);}
@@ -4650,10 +4755,10 @@ function fmUHere(){if(!FM.c)return null;const ll=fmWLL(FM.c);return fmUCity(ll[0
 function fmUUrl(c,k,bb,pw,ph,dpi){if(k==='uphoto')return c.photo.url+'/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&format=jpg&transparent=false&layers='+encodeURIComponent('show:'+c.photo.lay.join(','))+'&f=image';const kk=k.split('#'),v=c.svc[kk[0]];return c.base+fmUPaths(v)[+kk[1]||0]+'/MapServer/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&dpi='+dpi+'&format=png32&transparent=true&layers='+encodeURIComponent('show:'+v.lay.join(','))+'&f=image';}
 function fmUView(W,H,pad){const s=Math.pow(2,FM.z),hw=W/2/s*(1+pad),hh=H/2/s*(1+pad);return [FM.c[0]-hw,FM.c[1]-hh,FM.c[0]+hw,FM.c[1]+hh];}
 /* what to ask the city for in this view: the photo (zoom 16+, aerial base only) and / or the ticked utility groups (zoom 17+) */
-function fmUWanted(uc){if(!uc)return [];const o=[];if(fmUOn('uphoto')&&uc.photo&&FM.base==='esri'&&FM.z>=FM_PHOTOMINZ)o.push('uphoto');if(fmUOn('util')&&FM.z>=FM_UMINZ)FM_UKEYS.forEach(k=>{if(!fmUOn(k))return;const n=fmUPaths(uc.svc[k]).length;if(n<2)o.push(k);else for(let i=0;i<n;i++)o.push(k+'#'+i);});return o;}
+function fmUWanted(uc){if(!uc)return [];const o=[];if(fmUOn('uphoto')&&uc.photo&&FM.base==='esri'&&FM.z>=FM_PHOTOMINZ)o.push('uphoto');if(uc.kind!=='ods'&&fmUOn('util')&&FM.z>=FM_UMINZ)FM_UKEYS.forEach(k=>{if(!fmUOn(k))return;const n=fmUPaths(uc.svc[k]).length;if(n<2)o.push(k);else for(let i=0;i<n;i++)o.push(k+'#'+i);});return o;}
 function fmUFailing(c){return !!(c&&FM.ufail[c.id]&&Date.now()-FM.ufail[c.id]<60000);}
-function fmUSrcs(){return Object.keys(FM.ureq).map(k=>FM.ureq[k].url);}
-function fmUAsk(){FM.utimer=0;if(!FM.c||!$('v-fmap').classList.contains('on'))return;const uc=fmUHere(),want=fmUWanted(uc);if(!want.length)return;
+function fmUSrcs(){return Object.keys(FM.ureq).map(k=>FM.ureq[k].url).concat(Object.keys(FM.uvreq).map(k=>FM.uvreq[k].url));}
+function fmUAsk(){FM.utimer=0;if(!FM.c||!$('v-fmap').classList.contains('on'))return;const uc=fmUHere(),want=fmUWanted(uc),vw=fmVWanted(uc);if(!want.length&&!vw.length)return;
  if(FM.ufail[uc.id]&&Date.now()-FM.ufail[uc.id]<20000)return;
  /* never more than one batch to a city every 1.5 s, however the map is moved */
  if(FM.uwait>0&&FM.ulast[uc.id]&&Date.now()-FM.ulast[uc.id]<1500){clearTimeout(FM.utimer);FM.utimer=setTimeout(fmUAsk,1500-(Date.now()-FM.ulast[uc.id])+20);return;}
@@ -4664,29 +4769,34 @@ function fmUAsk(){FM.utimer=0;if(!FM.c||!$('v-fmap').classList.contains('on'))re
   const im=document.createElement('img');im.draggable=false;im.alt='';im.style.position='absolute';im.style.zIndex=k==='uphoto'?1:3;im.style.pointerEvents='none';if(k!=='uphoto'&&FM.base==='esri')im.style.filter=FM_UFILTER;
   im.onload=()=>{const cur=FM.ureq[k];if(!cur||cur.seq!==seq)return;const old=FM.uim[k];if(old&&old.im.parentNode)old.im.parentNode.removeChild(old.im);FM.uim[k]={im,box,city:uc.id};const tl=$('fm-tiles');if(tl)tl.appendChild(im);delete FM.ufail[uc.id];fmDraw();};
   im.onerror=()=>{const cur=FM.ureq[k];if(!cur||cur.seq!==seq)return;delete FM.ureq[k];FM.ufail[uc.id]=Date.now();fmDraw();setTimeout(fmDraw,21000);};
-  im.src=url;});}
+  im.src=url;});
+ if(vw.length)fmVAsk(uc);}
 function fmUDraw(uc,W,H){const on=fmUWanted(uc),s=Math.pow(2,FM.z);
  Object.keys(FM.uim).forEach(k=>{const o=FM.uim[k];if(on.indexOf(k)<0||o.city!==uc.id){if(o.im.parentNode)o.im.parentNode.removeChild(o.im);delete FM.uim[k];}});
  Object.keys(FM.ureq).forEach(k=>{if(on.indexOf(k)<0||FM.ureq[k].city!==uc.id)delete FM.ureq[k];});
  let need=false;const v=fmUView(W,H,0);
  on.forEach(k=>{const o=FM.uim[k];if(o){o.im.style.left=Math.round((o.box[0]-FM.c[0])*s+W/2)+'px';o.im.style.top=Math.round((o.box[1]-FM.c[1])*s+H/2)+'px';o.im.style.width=Math.round((o.box[2]-o.box[0])*s)+'px';o.im.style.height=Math.round((o.box[3]-o.box[1])*s)+'px';}
   const r=FM.ureq[k];if(!(r&&r.box[0]<=v[0]&&r.box[1]<=v[1]&&r.box[2]>=v[2]&&r.box[3]>=v[3]&&Math.abs(r.z-FM.z)<0.35))need=true;});
+ /* open-data cities: drop what is no longer wanted, ask when the view has left what was fetched */
+ {const vw=fmVWanted(uc),ids=vw.map(d=>d.ds);Object.keys(FM.uvec).forEach(ds=>{if(ids.indexOf(ds)<0||FM.uvec[ds].city!==uc.id)delete FM.uvec[ds];});Object.keys(FM.uvreq).forEach(ds=>{if(ids.indexOf(ds)<0||FM.uvreq[ds].city!==uc.id)delete FM.uvreq[ds];});
+  vw.forEach(d=>{const r=FM.uvreq[d.ds];if(!(r&&r.box[0]<=v[0]&&r.box[1]<=v[1]&&r.box[2]>=v[2]&&r.box[3]>=v[3]))need=true;});}
  if(need){if(FM.uwait<=0)fmUAsk();else{clearTimeout(FM.utimer);FM.utimer=setTimeout(fmUAsk,FM.uwait);}}}
 function fmUWords(v){v=String(v==null?'':v).trim();return /^[A-Z ()\/.,-]+$/.test(v)&&/[A-Z]{5}/.test(v)?v.toLowerCase():v;}   /* shouting words only — IDs and plan numbers keep their capitals */
-function fmUAttrs(a){const out=[],used={};const pick=(re,lab,unit,nz)=>{for(const k in a){if(used[k]||!re.test(k))continue;const v=String(a[k]==null?'':a[k]).trim();if(!v||/^null$/i.test(v)||(nz&&+v===0))continue;used[k]=1;out.push((lab||k.replace(/\s*\(.*\)\s*$/,'').toLowerCase())+' '+fmUWords(v)+(unit&&!/[a-z]/i.test(v)?' '+unit:''));return true;}return false;};
- pick(/^((MANHOLE|MAIN|LATERAL|DEVICE|VALVE|HYDRANT|CHAMBER|METER|IC|PIPE|APP|UNIT|NODE|LINE)\s*)?TYPE2?$|^KIND$/i,'type');pick(/^ANNOTATION$/i,'pipe');pick(/CLASSIFICATION/i,'class');
+function fmUAttrs(a0){const a={};Object.keys(a0||{}).forEach(k=>{a[k.replace(/_/g,' ').trim()]=a0[k];});const out=[],used={};const pick=(re,lab,unit,nz)=>{for(const k in a){if(used[k]||!re.test(k))continue;const v=String(a[k]==null?'':a[k]).trim();if(!v||/^null$/i.test(v)||(nz&&+v===0))continue;used[k]=1;out.push((lab||k.replace(/\s*\(.*\)\s*$/,'').toLowerCase())+' '+fmUWords(v)+(unit&&!/[a-z]/i.test(v)?' '+unit:''));return true;}return false;};
+ pick(/^((MANHOLE|MAIN|LATERAL|DEVICE|VALVE|HYDRANT|CHAMBER|METER|IC|PIPE|APP|UNIT|NODE|LINE)\s*)?TYPE2?$|^KIND$|^SUBTYPE$/i,'type');pick(/^ANNOTATION$/i,'pipe');pick(/CLASSIFICATION/i,'class');
  if(!pick(/^US DS P(I)? ?SI?$/i,'size up-down'))pick(/SIZE|DIAMETER|\bDIA\b|PIPEDIAM/i,'size','mm',1);
- if(!pick(/^US DS P TY$/i,'material up-down'))pick(/^(PIPE )?(MATERIAL|MATRL)$/i,'material');
+ if(!pick(/^US DS P TY$/i,'material up-down'))pick(/^(PIPE )?(MATERIAL|MATRL)( TYPE)?$/i,'material');pick(/^LINING MATERIAL$/i,'lining');pick(/^LABEL$/i,'');
  /* a zero invert, rim or slope in a city's records means "not recorded" (seen in Mission) — left out */
- if(!pick(/^US DS RM E$/i,'rims up - down (m)'))pick(/RIM[ _]?ELEV|^O HEIGHT$/i,'rim','m',1);pick(/^INVERT|^INV[ _]?ELEV/i,'invert','m',1);
- const ui=pick(/^(UP(STREAM)?[ _]?ELEV|FROM INVERT|UP(STREAM)? INV|US INV( ELE)?)/i,'up invert','m',1),di=pick(/^(DOWN(STREAM)?[ _]?ELEV|TO INVERT|DOWN(STREAM)? INV|DS INV( ELE)?)/i,'down invert','m',1);if(!ui&&!di)pick(/^US DS IN E$/i,'inverts up - down (m)');
+ if(!pick(/^US DS RM E$/i,'rims up - down (m)'))pick(/RIM[ _]?ELEV|^O HEIGHT$|^COVER ELEVATION/i,'rim','m',1);if(pick(/^INVERT 1 OUTLET$/i,'outlet invert','m',1)){[2,3,4,5].forEach(n=>pick(new RegExp('^INVERT '+n+'$','i'),'invert '+n,'m',1));}else pick(/^INVERT|^INV[ _]?ELEV/i,'invert','m',1);pick(/^BOTTOM ELEV/i,'bottom','m',1);
+ const ui=pick(/^(UP(STREAM)?[ _]?ELEV|FROM INVERT|UP(STREAM)? (MH )?INV|US INV( ELE)?)/i,'up invert','m',1),di=pick(/^(DOWN(STREAM)?[ _]?ELEV|DN[ _]?ELEV|TO INVERT|DOWN(STREAM)? (MH )?INV|DS INV( ELE)?)/i,'down invert','m',1);if(!ui&&!di)pick(/^US DS IN E$/i,'inverts up - down (m)');
  /* 35.12: which manhole is upstream and which is downstream of a main, and a manhole's own number, so the two can be matched on site */
- pick(/^(UP ?NODE|UPSTRM MH|US NODE|US END ID|UP(STREAM)? (MH|MANHOLE|NODE)( NUMBER)?)$/i,'upstream MH');pick(/^(DOWN ?NODE|DWNSTRM MH|DS NODE|DS END ID|DOWN(STREAM)? (MH|MANHOLE|NODE)( NUMBER)?)$/i,'downstream MH');pick(/^START NODE$/i,'from node');pick(/^END NODE$/i,'to node');pick(/^(NODE (NUMBER|NO)|MISSION ID|ST PT ID|SANI PT ID)$/i,'MH no.');
- pick(/DEPTH|^MHDPTH$/i,'depth','m',1);pick(/^(SLOPE|GRADE)/i,'slope','%',1);pick(/^SLP$/i,'slope (m/m)',null,1);
- pick(/^(LENGTH|PIPELEN)/i,'length','m',1);pick(/^OFFSET$/i,'offset');pick(/^OFFSETM$/i,'offset','m',1);pick(/^(ASBUILT |INSTALL(ED)? )?YEAR|^DATE \(?INSTALLED\)?|^INSTDATE$|^INSTALL( DATE)?$/i,'built');pick(/^(LIFECYCLE )?STATUS$/i,'');pick(/^ACCURACY$/i,'position');
- if(!pick(/^(FACILITY ?ID|GIS LINK|STORM ID|SANI ID)$/i,'city ID'))pick(/^UNITID2$/i,'city ID');pick(/^(RPNO|ASBUILT NUMBER|ASBLT|DRAWING ID)$/i,'record plan');return out;}
+ pick(/^(UP ?NODE|UPSTRM MH|US NODE|US END ID|UP (TERM )?ID|UPLINK|UP(STREAM)? (MH|MANHOLE|NODE)( NUMBER| NAME)?)$/i,'upstream MH');pick(/^(DOWN ?NODE|DWNSTRM MH|DS NODE|DS END ID|DN (TERM )?ID|DOWNLINK|DOWN(STREAM)? (MH|MANHOLE|NODE)( NUMBER| NAME)?)$/i,'downstream MH');pick(/^START NODE$/i,'from node');pick(/^END NODE$/i,'to node');pick(/^(NODE (NUMBER|NO)|MISSION ID|ST PT ID|SANI PT ID|MH NAME)$/i,'MH no.');pick(/^LINKID$/i,'link ID');
+ pick(/DEPTH|^MHDPTH$/i,'depth','m',1);pick(/^(PIPE )?(SLOPE|GRADE)/i,'slope','%',1);pick(/^SLP$/i,'slope (m/m)',null,1);
+ pick(/^(PIPE )?(LENGTH|PIPELEN)/i,'length','m',1);pick(/^OFFSET$/i,'offset');pick(/^OFFSETM$/i,'offset','m',1);pick(/^(ASBUILT |INSTALL(ED)? )?YEAR|^DATE \(?INSTALLED\)?|^INSTDATE$|^INSTALL( DATE| DT)?$|^INSTALLATION (DATE|YEAR)$|^CONSTR YEAR$|^DATE OF AS BUILT$/i,'built');pick(/^(LIFECYCLE )?STATUS$/i,'');pick(/^ACCURACY$/i,'position');
+ if(!pick(/^(FACILITY ?ID|GIS LINK|GIS ID|FEATURE ID|ASSET ?ID|STORM ID|SANI ID)$/i,'city ID'))pick(/^UNITID2$/i,'city ID');pick(/^(RPNO|ASBUILT( NUMBER| ID)?|ASBLT|DRAWING (ID|NUMBER)|RECORD DRAWING( NUMBER)?)$/i,'record plan');return out;}
 function fmUtilLookup(at,then){const [W,H]=fmSize(),s=Math.pow(2,FM.z),ll=fmWLL([FM.c[0]+(at[0]-W/2)/s,FM.c[1]+(at[1]-H/2)/s]);
  const c=fmUOn('util')&&FM.z>=FM_UMINZ?fmUCity(ll[0],ll[1]):null,ks=c?FM_UKEYS.filter(k=>fmUOn(k)):[];
+ if(c&&c.kind==='ods'){if(!fmVPick(at,c))then();return;}
  if(!ks.length||typeof fetch!=='function'||!navigator.onLine){then();return;}
  const a=fmWLL([FM.c[0]-W/2/s,FM.c[1]+H/2/s]),b=fmWLL([FM.c[0]+W/2/s,FM.c[1]-H/2/s]),my=FM.intSeq;
  const jobs=[];ks.forEach(k=>fmUPaths(c.svc[k]).forEach(pth=>jobs.push({k,pth})));
@@ -4696,7 +4806,7 @@ function fmUtilLookup(at,then){const [W,H]=fmSize(),s=Math.pow(2,FM.z),ll=fmWLL(
   const isPt=o=>o.x.geometryType==='esriGeometryPoint',best=all.find(isPt)||all[0],x=best.x,g=x.geometry||{},others=all.filter(o=>o!==best).map(o=>o.x.layerName).filter((n,i,A)=>n&&A.indexOf(n)===i).slice(0,4);
   const tgt=isPt(best)&&isFinite(+g.y)&&isFinite(+g.x)?{lat:+g.y,lng:+g.x,label:String(x.layerName||'utility').toLowerCase()}:null,at2=fmUAttrs(x.attributes||{});
   if(tgt)FM.selW=fmW(tgt.lat,tgt.lng);
-  const sv=c.svc[best.k].n,ln=String(x.layerName||'Utility').replace(/ - (large|small) scale$/i,'').replace(/ Symbology$/i,' structure').replace(/s$/,''),nm=new RegExp(sv+'|drain|sewer','i').test(ln)?ln:sv+' '+ln.charAt(0).toLowerCase()+ln.slice(1);
+  const sv=c.svc[best.k].n,ln=String(x.layerName||'Utility').replace(/ - (large|small) scale$/i,'').replace(/ Symbology$/i,' structure').replace(/s$/,''),nm=/storm|sanitary|water|hydrant|drain|sewer/i.test(ln)?ln:sv+' '+ln.charAt(0).toLowerCase()+ln.slice(1);
   fmInfo('<b>'+esc(nm)+'</b> · '+esc(c.name)+' map'+(tgt?fmFrom(tgt):'')+(at2.length?'<div style="margin-top:4px">'+at2.map(esc).join(' · ')+'</div>':'')+
    (others.length?'<div style="opacity:.75;margin-top:2px">Also here: '+others.map(n=>esc(n.toLowerCase())).join(', ')+'</div>':'')+
    '<div style="opacity:.75;margin-top:3px">From the city’s records — position is approximate and elevations are the city’s, not ours. Not a locate.</div>',tgt);fmDraw();}).catch(()=>{if(my===FM.intSeq)then();});}
@@ -4766,7 +4876,7 @@ $('ft-n').addEventListener('paste',()=>setTimeout(()=>{if($('ft-e').value.trim()
  if(r.swapped){const m=$('ft-msg');m.style.display='block';m.style.color='';m.textContent='Northing and easting were the other way round — swapped.';}},0));
 function fmHint(){ /* a ticked layer that this zoom is too far out to draw */
  const far=[],near=[];if((fmOn('lots')||fmOn('int'))&&Math.round(FM.z)<15)far.push('lot lines');if(fmOn('mon')&&FM.z<FM_MINZ.mon)far.push('monuments');
-{const fc=fmUHere();if(fmUWanted(fc).length&&fmUFailing(fc))return 'The '+fc.name+'’s map server isn’t answering — its server may be down, or blocking this network. The app will try again.';}
+{const fc=fmUHere();if((fmUWanted(fc).length||fmVWanted(fc).length)&&fmUFailing(fc))return 'The '+fc.name+'’s map server isn’t answering — its server may be down, or blocking this network. The app will try again.';}
  let uOut='';if(fmUOn('util')){if(!fmUHere())uOut='Utilities: no city data here yet ('+FM_UWHERE+' so far)';else if(FM.z<FM_UMINZ)far.push('utilities (shown at block level)');else if(FM.z<18&&fmUOn('ustm'))near.push('catch basins');}
  if(fmOn('adr')&&FM.z<FM_MINZ.adr)near.push('house numbers');if(fmOn('lab')&&FM.z<FM_MINZ.lab)near.push('PIDs');
  if(far.length)return 'Zoom in to see '+far.join(' and ');
@@ -4796,7 +4906,7 @@ function fmDraw(){const box=$('fm-wrap'),tl=$('fm-tiles'),cv=$('fm-cv');if(!box|
  const by=$('fm-by');if(by)by.textContent=[B.by,fmOn('lots')?'Lots: ParcelMap BC':'',fmOn('mon')&&FM.z>=FM_MINZ.mon?(FMZ.mon.err?'Monuments couldn’t be loaded':'Monuments: GeoBC'+(FMZ.mon.more?' (zoom in for all)':'')):'',fmOn('adr')&&FM.z>=FM_MINZ.adr?(FMZ.adr.err?'Addresses couldn’t be loaded':'Addresses: BC Geocoder'):'',FM.uim.uphoto?'Photo: '+uc.name+' '+uc.photo.n:'',fmUOn('util')&&uc&&FM.z>=FM_UMINZ?'Utilities: '+uc.name+(fmUFailing(uc)?' (not answering)':''):''].filter(Boolean).join(' · ');
  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}
  const g=cv.getContext&&cv.getContext('2d');if(!g){fmNote();return;}g.clearRect(0,0,W,H);
- fmzDraw(g,W,H);fmJobsDraw(g,W,H);fmPtsDraw(g,W,H);
+ fmVDraw(g,W,H);fmzDraw(g,W,H);fmJobsDraw(g,W,H);fmPtsDraw(g,W,H);
  /* the note's site: green point */
  if(FM.geo&&FM.geo.w){const q=fmXY(FM.geo.w,W,H);g.beginPath();g.moveTo(q[0],q[1]);g.lineTo(q[0],q[1]-14);g.lineWidth=4;g.strokeStyle='#fff';g.stroke();g.lineWidth=2;g.strokeStyle='#7c2d12';g.stroke();
   g.beginPath();g.arc(q[0],q[1]-20,7,0,7);g.fillStyle='#f97316';g.fill();g.lineWidth=2.5;g.strokeStyle='#fff';g.stroke();
