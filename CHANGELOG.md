@@ -1,5 +1,19 @@
 # Elevate Field — Changelog
 
+## Build 35.17 — 2026-12-03 (all crews)
+Only `index.html` and this file changed. `sw.js` is the same as 34.1. Built on 35.16, which is live. Brings the Site map level with Office 1.52.0 (Finny: "Apply the latest updates where relevant from the latest office build").
+- **City photos for ten more places** — eleven in all. With "City photo" ticked (it is by default) the Aerial map now shows the city's own, newer and sharper air photo from a few blocks in:
+  Surrey 2025 (already there), **Township of Langley 2025, Abbotsford 2024, City of North Vancouver 2026, District of North Vancouver 2024, Coquitlam 2026, Burnaby 2025, Chilliwack 2025, White Rock 2025, Port Coquitlam 2025, City of Langley 2025.** The credit line under the map names the city and year once it is showing. Same rule as before: one picture per view, asked after the map stops.
+- **The District of North Vancouver is photo-only.** Its utilities still need a sign-in, so with Utilities ticked there the hint says there is no city utility data.
+- **No white blanket at a city limit.** Burnaby and Port Coquitlam send plain white outside their boundary. The app now makes that white see-through, so the usual aerial shows where the city's photo stops. (A thin pale seam can show along the edge.)
+- **The right city where two overlap.** City areas are stored as rectangles, and they overlap — Port Coquitlam's rectangle covered Coquitlam Centre, so the map there asked Port Coquitlam and showed nothing. Where two or more rectangles cover the spot, the app now asks ParcelMap BC which municipality the lots around it are in and uses that, once per block or so. This fixes both utilities and photos near Coquitlam / Port Coquitlam / Port Moody, City / District of North Vancouver, City / Township of Langley, and White Rock / Surrey. With no signal, or before the answer arrives, it works as before.
+- **Not done, on purpose:** a Vancouver photo. The city only offers 2022 files in a specialist format that would need converting and hosting; Finny, 2026-12-03: "I don't think it's worth the hassle". No city photo was found for Delta, Maple Ridge or Mission; Port Moody's is too slow or blank.
+- Checked on the real services from Finny's Chrome, 2026-12-03, with the app's own request shape: all ten new photos loaded (0.6 to 2.9 s for a view; Burnaby and Coquitlam slowest). Burnaby's edge view came back 28 % white and readable, so the clearing step will run there; Port Coquitlam's also readable. ParcelMap BC answered the municipality question in 0.2 s ("Coquitlam, City of" for Coquitlam Centre).
+- Checked in a real browser with a half-white stand-in photo: the white half is cleared, the usual aerial shows through, lot lines and monuments stay on top.
+- Tests: Site map suite 354 checks (25 new: each photo's request, the municipality check incl. no lots / not answering / a municipality we don't cover, the white-edge step, the District with Utilities ticked); real-browser-with-service-worker 9; note-loss 23; symbol snap 20; storage 12 — all green.
+- **Not re-run: the 116-check upload suite.** The upload code is untouched.
+- **Not checked:** on a real phone; any of the ten real photos by eye on the map (only that each picture loads); how each city's photo looks beyond its limit other than Burnaby's.
+
 ## Build 35.16 — 2026-12-02 (all crews)
 Only `index.html` and this file changed. `sw.js` is the same as 34.1. Built on 35.15, which is live.
 - **Six more cities for utilities — fifteen in all.** Added: **Vancouver, Abbotsford, Coquitlam, Maple Ridge, Port Coquitlam and Port Moody** (Finny: "Let's continue adding utilities from the rest of the municipalities" and "please ensure that we start adding City of Vancouver utilities as we have quite a number of jobs there"). With these, the cities covered hold about 2,400 of the 2,678 jobs on the jobs record (the North Vancouver count mixes City and District; the District is not covered).

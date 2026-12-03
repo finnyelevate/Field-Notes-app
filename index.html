@@ -4704,6 +4704,27 @@ FM_UTIL.push({id:'abbotsford',name:'City of Abbotsford',short:'Abbotsford',kind:
   {ds:'186',n:'water main',full:1,svc:'uwat'},{ds:'181',n:'hydrant',full:1,svc:'uwat',sh:'hy'},{ds:'179',n:'water valve',full:1,svc:'uwat',sh:'vl'}]});
 function fmVUrl(uc,d,a,b){if(uc.api==='ags')return uc.base+d.ds+'/query?where=1%3D1&geometry='+[a[1],a[0],b[1],b[0]].map(x=>x.toFixed(6)).join('%2C')+'&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=*&outSR=4326&resultRecordCount=2000&f=geojson';
  return uc.base+d.ds+'/exports/geojson?limit=3000&where='+encodeURIComponent('in_bbox('+d.geo+','+a[0].toFixed(6)+','+a[1].toFixed(6)+','+b[0].toFixed(6)+','+b[1].toFixed(6)+')');}
+/* Build 35.17: city photos for ten more places — entries copied from Office 1.52.0 (each loaded from Finny's Chrome 2026-12-03).
+   `img:1` = an ImageServer (exportImage, jpgpng: clear outside the city); `knock:1` = the city sends WHITE outside its limit,
+   so the white is made see-through after loading. The District of North Vancouver is a photo-only entry (its utilities need a sign-in). */
+{const P={tol:{url:'https://mapsvr.tol.ca/arcgisext02/rest/services/CachedServices/Ortho_2025/MapServer',n:'2025'},
+  abbotsford:{url:'https://geohub.abbotsford.ca/server/rest/services/Orthophotos/AbbyOrtho2024_WM/MapServer',n:'2024'},
+  cnv:{url:'https://gisext2.cnv.org/arcgis/rest/services/BaseMapServices/Imagery2026/MapServer',lay:[1],n:'2026'},
+  coquitlam:{url:'https://geodata.coquitlam.ca/arcgis/rest/services/CachedServices/Imagery_2026/MapServer',n:'2026'},
+  burnaby:{url:'https://gis.burnaby.ca/arcgis/rest/services/Basemaps/Burnaby_Ortho_2025/MapServer',n:'2025',knock:1},
+  chilliwack:{url:'https://maps.chilliwack.com/arcgis/rest/services/External/Dynamic_ortho2025/MapServer',lay:[1],n:'2025'},
+  whiterock:{url:'https://maps.whiterockcity.ca/server/rest/services/opendata/Ortho2025/ImageServer',img:1,n:'2025'},
+  poco:{url:'https://maps.portcoquitlam.ca/server/rest/services/Basemap_Ortho2025/MapServer',n:'2025',knock:1},
+  langleycity:{url:'https://maps.langleycity.ca/server/rest/services/Maps/Imagery2025/MapServer',lay:[13],n:'2025'}};
+ FM_UTIL.forEach(c=>{if(P[c.id])c.photo=P[c.id];});
+ FM_UTIL.push({id:'dnv',name:'District of North Vancouver',short:'North Vancouver District',box:[49.295,-123.125,49.40,-122.93],photo:{url:'https://geoweb.dnv.org/arcgis/rest/services/Basemap_Ortho2024/MapServer',n:'2024'}});}
+const FM_PHOTOWHERE=FM_UTIL.filter(c=>c.photo).map(c=>c.short).join(', ').replace(/, ([^,]*)$/,' and $1');
+/* blank edges (Office 1.52.0 p53Knock): if 3 % or more of the sampled pixels are pure white, the white is made see-through
+   and a canvas replaces the picture, so the usual aerial shows where the city's photo stops. Returns the element to use. */
+function fmKnock(im){try{const w=im.naturalWidth,h=im.naturalHeight;if(!w||!h)return im;const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.drawImage(im,0,0);const D=g.getImageData(0,0,w,h),d=D.data;
+  let n=0,t=0;for(let i=0;i<d.length;i+=4*37){t++;if(d[i]>=250&&d[i+1]>=250&&d[i+2]>=250)n++;}if(n/t<0.03)return im;
+  for(let i=0;i<d.length;i+=4)if(d[i]>=250&&d[i+1]>=250&&d[i+2]>=250)d[i+3]=0;g.putImageData(D,0,0);
+  c.style.position='absolute';c.style.zIndex=im.style.zIndex;c.style.pointerEvents='none';return c;}catch(e){return im;}}
 const FM_VCOL={ustm:'#00a000',usan:'#b00000',ucmb:'#a05a00',uwat:'#0055ff'},FM_VNAME={ustm:'Storm',usan:'Sanitary',ucmb:'Combined',uwat:'Water'};
 function fmVSvc(d,props){if(d.svc)return d.svc;const v=String((props||{})[d.by]||'').toLowerCase();return /comb/.test(v)?'ucmb':/storm|drain/.test(v)?'ustm':/san/.test(v)?'usan':'ucmb';}
 function fmVShown(k){return k==='ucmb'?(fmUOn('ustm')||fmUOn('usan')):fmUOn(k);}
@@ -4737,14 +4758,27 @@ function fmVPick(at,c){const [W,H]=fmSize(),F=fmVFeats();let best=null,bd=14;
  FM.selW=best.t==='P'?best.w:null;FMZ.monSel=null;
  fmInfo('<b>'+esc(nm.charAt(0).toUpperCase()+nm.slice(1))+'</b> · '+esc(c.name)+' '+(c.src||'open data')+(tgt?fmFrom(tgt):'')+(at2.length?'<div style="margin-top:4px">'+at2.map(esc).join(' · ')+'</div>':'')+
   '<div style="opacity:.75;margin-top:3px">From the city’s records — position is approximate and elevations are the city’s, not ours. Not a locate.'+(best.t==='L'&&c.id==='vancouver'?' The city’s open data gives no inverts or size for sewer mains.':'')+'</div>',tgt);fmDraw();return true;}
-const FM_UWHERE=FM_UTIL.map(c=>c.short).join(', ').replace(/, ([^,]*)$/,' and $1');
+const FM_UWHERE=FM_UTIL.filter(c=>c.svc).map(c=>c.short).join(', ').replace(/, ([^,]*)$/,' and $1');
 /* a group's services as a list, whether the city has one or several */
 function fmUPaths(v){return Array.isArray(v.path)?v.path:[v.path];}
 /* the city's dark green / dark red / blue lines get a thin white glow so they read on the air photo */
 const FM_UFILTER='drop-shadow(0 0 1.5px rgba(255,255,255,.95))';
 const FM_UKEYS=['ustm','usan','uwat'],FM_UDEF={util:false,ustm:true,usan:true,uwat:false,uphoto:true}   /* 35.16: city photo ON by default where a city has one (Office 1.50.0); an untick is remembered */,FM_PHOTOMINZ=16,FM_UMINZ=17;   /* 35.11: block level only (Finny: "We don't need to see all utilities when it's zoomed out. Typically we just want to see it when it's at a block level") */
 const fmUOn=k=>{if(FM.onv[k]===undefined){FM.onv[k]=FM_UDEF[k];try{const v=localStorage.getItem('efn-fm'+k);if(v==='1')FM.onv[k]=true;else if(v==='0')FM.onv[k]=false;}catch(e){}}return FM.onv[k];};
-function fmUCity(lat,lng){const A=c=>(c.box[2]-c.box[0])*(c.box[3]-c.box[1]);return FM_UTIL.filter(c=>lat>=c.box[0]&&lat<=c.box[2]&&lng>=c.box[1]&&lng<=c.box[3]).sort((p,q)=>A(p)-A(q))[0]||null;}
+/* Build 35.17 (Office 1.52.0): the city boxes are rectangles and overlap. Where two or more contain the spot, ask ParcelMap BC
+   which municipality the lots around it are in (majority of up to 15 lots), once per ~300 m cell, and use that. Until the answer
+   comes — or with no signal, or no lots there — the smallest rectangle is used as before. */
+const FM_MUNI={};
+function fmMuniId(nm){nm=String(nm||'');const h=nm.split(',')[0].trim().toLowerCase();if(h==='langley')return /township/i.test(nm)?'tol':'langleycity';if(h==='north vancouver')return /district/i.test(nm)?'dnv':'cnv';
+ return {surrey:'surrey',delta:'delta',burnaby:'burnaby',chilliwack:'chilliwack',mission:'mission',vancouver:'vancouver',coquitlam:'coquitlam',abbotsford:'abbotsford','maple ridge':'mapleridge','port coquitlam':'poco','port moody':'portmoody','white rock':'whiterock'}[h]||(h?'-':'');}
+function fmMuniAsk(key,lat,lng){if(FM_MUNI[key]!==undefined||typeof fetch!=='function'||!navigator.onLine)return;FM_MUNI[key]=null;const L='WHSE_CADASTRE.PMBC_PARCEL_FABRIC_POLY_SVW';
+ fetch(FM_WFS+L+'/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=pub:'+L+'&outputFormat=application%2Fjson&count=15&srsName=EPSG:4326&propertyName=MUNICIPALITY&CQL_FILTER='+encodeURIComponent('BBOX(SHAPE,'+[lng-0.0004,lat-0.0004,lng+0.0004,lat+0.0004].map(v=>v.toFixed(6)).join(',')+",'EPSG:4326')"))
+  .then(r=>r.ok?r.json():null).then(J=>{const n={};((J&&J.features)||[]).forEach(f=>{const m=(f.properties||{}).MUNICIPALITY;if(m)n[m]=(n[m]||0)+1;});const top=Object.keys(n).sort((a,b)=>n[b]-n[a])[0];
+   FM_MUNI[key]=top?fmMuniId(top):'';if(FM_MUNI[key]&&typeof fmDraw==='function'&&FM.c)fmDraw();}).catch(()=>{FM_MUNI[key]='';setTimeout(()=>{if(FM_MUNI[key]==='')delete FM_MUNI[key];},30000);});}   /* failed: smallest rectangle for now, ask again no sooner than 30 s later */
+function fmUCity(lat,lng){const A=c=>(c.box[2]-c.box[0])*(c.box[3]-c.box[1]),C=FM_UTIL.filter(c=>lat>=c.box[0]&&lat<=c.box[2]&&lng>=c.box[1]&&lng<=c.box[3]).sort((p,q)=>A(p)-A(q));
+ if(C.length<2)return C[0]||null;const key=Math.floor(lat/0.003)+'_'+Math.floor(lng/0.004),m=FM_MUNI[key];
+ if(m===undefined){fmMuniAsk(key,lat,lng);return C[0];}if(m==='-')return null;   /* lots here belong to a municipality we have nothing for */
+ if(m){const hit=FM_UTIL.filter(c=>c.id===m)[0];if(hit)return hit;}return C[0];}
 function fmUHere(){if(!FM.c)return null;const ll=fmWLL(FM.c);return fmUCity(ll[0],ll[1]);}
 /* Build 35.10: ONE picture per service for the whole view, not one per map tile.
    Why: on 2026-11-29 Surrey's server reset every connection from Finny's phone ("ERR_CONNECTION_RESET") while Delta and the
@@ -4752,10 +4786,10 @@ function fmUHere(){if(!FM.c)return null;const ll=fmWLL(FM.c);return fmUCity(ll[0
    once each time the map moved — which is the kind of burst a city firewall blocks. Now: the view plus a 30 % margin, one
    request per ticked service, asked 0.5 s after the map stops moving, re-used while panning inside the margin, and re-asked
    only when the view leaves it or the zoom changes. A failed request is said on screen and retried no sooner than 20 s later. */
-function fmUUrl(c,k,bb,pw,ph,dpi){if(k==='uphoto')return c.photo.url+'/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&format=jpg&transparent=false&layers='+encodeURIComponent('show:'+c.photo.lay.join(','))+'&f=image';const kk=k.split('#'),v=c.svc[kk[0]];return c.base+fmUPaths(v)[+kk[1]||0]+'/MapServer/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&dpi='+dpi+'&format=png32&transparent=true&layers='+encodeURIComponent('show:'+v.lay.join(','))+'&f=image';}
+function fmUUrl(c,k,bb,pw,ph,dpi){if(k==='uphoto'){const q='bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph;return c.photo.img?c.photo.url+'/exportImage?'+q+'&format=jpgpng&f=image':c.photo.url+'/export?'+q+'&format=jpg&transparent=false'+(c.photo.lay?'&layers='+encodeURIComponent('show:'+c.photo.lay.join(',')):'')+'&f=image';}const kk=k.split('#'),v=c.svc[kk[0]];return c.base+fmUPaths(v)[+kk[1]||0]+'/MapServer/export?bbox='+bb.join('%2C')+'&bboxSR=3857&imageSR=3857&size='+pw+'%2C'+ph+'&dpi='+dpi+'&format=png32&transparent=true&layers='+encodeURIComponent('show:'+v.lay.join(','))+'&f=image';}
 function fmUView(W,H,pad){const s=Math.pow(2,FM.z),hw=W/2/s*(1+pad),hh=H/2/s*(1+pad);return [FM.c[0]-hw,FM.c[1]-hh,FM.c[0]+hw,FM.c[1]+hh];}
 /* what to ask the city for in this view: the photo (zoom 16+, aerial base only) and / or the ticked utility groups (zoom 17+) */
-function fmUWanted(uc){if(!uc)return [];const o=[];if(fmUOn('uphoto')&&uc.photo&&FM.base==='esri'&&FM.z>=FM_PHOTOMINZ)o.push('uphoto');if(uc.kind!=='ods'&&fmUOn('util')&&FM.z>=FM_UMINZ)FM_UKEYS.forEach(k=>{if(!fmUOn(k))return;const n=fmUPaths(uc.svc[k]).length;if(n<2)o.push(k);else for(let i=0;i<n;i++)o.push(k+'#'+i);});return o;}
+function fmUWanted(uc){if(!uc)return [];const o=[];if(fmUOn('uphoto')&&uc.photo&&FM.base==='esri'&&FM.z>=FM_PHOTOMINZ)o.push('uphoto');if(uc.kind!=='ods'&&uc.svc&&fmUOn('util')&&FM.z>=FM_UMINZ)FM_UKEYS.forEach(k=>{if(!fmUOn(k))return;const n=fmUPaths(uc.svc[k]).length;if(n<2)o.push(k);else for(let i=0;i<n;i++)o.push(k+'#'+i);});return o;}
 function fmUFailing(c){return !!(c&&FM.ufail[c.id]&&Date.now()-FM.ufail[c.id]<60000);}
 function fmUSrcs(){return Object.keys(FM.ureq).map(k=>FM.ureq[k].url).concat(Object.keys(FM.uvreq).map(k=>FM.uvreq[k].url));}
 function fmUAsk(){FM.utimer=0;if(!FM.c||!$('v-fmap').classList.contains('on'))return;const uc=fmUHere(),want=fmUWanted(uc),vw=fmVWanted(uc);if(!want.length&&!vw.length)return;
@@ -4766,8 +4800,8 @@ function fmUAsk(){FM.utimer=0;if(!FM.c||!$('v-fmap').classList.contains('on'))re
  const m=20037508.342789244,mx=x=>((x/128)-1)*m,my=y=>(1-(y/128))*m,bb=[mx(box[0]).toFixed(2),my(box[3]).toFixed(2),mx(box[2]).toFixed(2),my(box[1]).toFixed(2)];
  want.forEach(k=>{const r=FM.ureq[k];if(r&&r.city===uc.id&&r.box[0]<=v[0]&&r.box[1]<=v[1]&&r.box[2]>=v[2]&&r.box[3]>=v[3]&&Math.abs(r.z-FM.z)<0.35)return;
   FM.ulast[uc.id]=Date.now();const seq=++FM.useq,url=fmUUrl(uc,k,bb,pw,ph,Math.round(96*sf));FM.ureq[k]={url,box,z:FM.z,city:uc.id,seq};
-  const im=document.createElement('img');im.draggable=false;im.alt='';im.style.position='absolute';im.style.zIndex=k==='uphoto'?1:3;im.style.pointerEvents='none';if(k!=='uphoto'&&FM.base==='esri')im.style.filter=FM_UFILTER;
-  im.onload=()=>{const cur=FM.ureq[k];if(!cur||cur.seq!==seq)return;const old=FM.uim[k];if(old&&old.im.parentNode)old.im.parentNode.removeChild(old.im);FM.uim[k]={im,box,city:uc.id};const tl=$('fm-tiles');if(tl)tl.appendChild(im);delete FM.ufail[uc.id];fmDraw();};
+  const im=document.createElement('img');im.draggable=false;im.alt='';im.style.position='absolute';im.style.zIndex=k==='uphoto'?1:3;im.style.pointerEvents='none';if(k!=='uphoto'&&FM.base==='esri')im.style.filter=FM_UFILTER;const kn=k==='uphoto'&&uc.photo.knock;if(kn)im.crossOrigin='anonymous';
+  im.onload=()=>{const cur=FM.ureq[k];if(!cur||cur.seq!==seq)return;const old=FM.uim[k];if(old&&old.im.parentNode)old.im.parentNode.removeChild(old.im);const el=kn?fmKnock(im):im;FM.uim[k]={im:el,box,city:uc.id};const tl=$('fm-tiles');if(tl)tl.appendChild(el);delete FM.ufail[uc.id];fmDraw();};
   im.onerror=()=>{const cur=FM.ureq[k];if(!cur||cur.seq!==seq)return;delete FM.ureq[k];FM.ufail[uc.id]=Date.now();fmDraw();setTimeout(fmDraw,21000);};
   im.src=url;});
  if(vw.length)fmVAsk(uc);}
@@ -4795,7 +4829,7 @@ function fmUAttrs(a0){const a={};Object.keys(a0||{}).forEach(k=>{a[k.replace(/_/
  pick(/^(PIPE )?(LENGTH|PIPELEN)/i,'length','m',1);pick(/^OFFSET$/i,'offset');pick(/^OFFSETM$/i,'offset','m',1);pick(/^(ASBUILT |INSTALL(ED)? )?YEAR|^DATE \(?INSTALLED\)?|^INSTDATE$|^INSTALL( DATE| DT)?$|^INSTALLATION (DATE|YEAR)$|^CONSTR YEAR$|^DATE OF AS BUILT$/i,'built');pick(/^(LIFECYCLE )?STATUS$/i,'');pick(/^ACCURACY$/i,'position');
  if(!pick(/^(FACILITY ?ID|GIS LINK|GIS ID|FEATURE ID|ASSET ?ID|STORM ID|SANI ID)$/i,'city ID'))pick(/^UNITID2$/i,'city ID');pick(/^(RPNO|ASBUILT( NUMBER| ID)?|ASBLT|DRAWING (ID|NUMBER)|RECORD DRAWING( NUMBER)?)$/i,'record plan');return out;}
 function fmUtilLookup(at,then){const [W,H]=fmSize(),s=Math.pow(2,FM.z),ll=fmWLL([FM.c[0]+(at[0]-W/2)/s,FM.c[1]+(at[1]-H/2)/s]);
- const c=fmUOn('util')&&FM.z>=FM_UMINZ?fmUCity(ll[0],ll[1]):null,ks=c?FM_UKEYS.filter(k=>fmUOn(k)):[];
+ const c0=fmUOn('util')&&FM.z>=FM_UMINZ?fmUCity(ll[0],ll[1]):null,c=c0&&(c0.svc)?c0:null,ks=c?FM_UKEYS.filter(k=>fmUOn(k)):[];
  if(c&&c.kind==='ods'){if(!fmVPick(at,c))then();return;}
  if(!ks.length||typeof fetch!=='function'||!navigator.onLine){then();return;}
  const a=fmWLL([FM.c[0]-W/2/s,FM.c[1]+H/2/s]),b=fmWLL([FM.c[0]+W/2/s,FM.c[1]-H/2/s]),my=FM.intSeq;
@@ -4877,7 +4911,7 @@ $('ft-n').addEventListener('paste',()=>setTimeout(()=>{if($('ft-e').value.trim()
 function fmHint(){ /* a ticked layer that this zoom is too far out to draw */
  const far=[],near=[];if((fmOn('lots')||fmOn('int'))&&Math.round(FM.z)<15)far.push('lot lines');if(fmOn('mon')&&FM.z<FM_MINZ.mon)far.push('monuments');
 {const fc=fmUHere();if((fmUWanted(fc).length||fmVWanted(fc).length)&&fmUFailing(fc))return 'The '+fc.name+'’s map server isn’t answering — its server may be down, or blocking this network. The app will try again.';}
- let uOut='';if(fmUOn('util')){if(!fmUHere())uOut='Utilities: no city data here yet ('+FM_UWHERE+' so far)';else if(FM.z<FM_UMINZ)far.push('utilities (shown at block level)');else if(FM.z<18&&fmUOn('ustm'))near.push('catch basins');}
+ let uOut='';if(fmUOn('util')){if(!fmUHere()||!fmUHere().svc)uOut='Utilities: no city data here yet ('+FM_UWHERE+' so far)';else if(FM.z<FM_UMINZ)far.push('utilities (shown at block level)');else if(FM.z<18&&fmUOn('ustm'))near.push('catch basins');}
  if(fmOn('adr')&&FM.z<FM_MINZ.adr)near.push('house numbers');if(fmOn('lab')&&FM.z<FM_MINZ.lab)near.push('PIDs');
  if(far.length)return 'Zoom in to see '+far.join(' and ');
  if(near.length&&FM.z>=16)return 'Zoom in closer for '+near.join(' and ');return uOut;}
@@ -4903,7 +4937,7 @@ function fmDraw(){const box=$('fm-wrap'),tl=$('fm-tiles'),cv=$('fm-cv');if(!box|
  fmUDraw(uc,W,H);
  fmNames(tl,W,H,want);
  Object.keys(FM.imgs).forEach(k=>{if(!want[k]){const im=FM.imgs[k];if(im.parentNode)im.parentNode.removeChild(im);delete FM.imgs[k];}});
- const by=$('fm-by');if(by)by.textContent=[B.by,fmOn('lots')?'Lots: ParcelMap BC':'',fmOn('mon')&&FM.z>=FM_MINZ.mon?(FMZ.mon.err?'Monuments couldn’t be loaded':'Monuments: GeoBC'+(FMZ.mon.more?' (zoom in for all)':'')):'',fmOn('adr')&&FM.z>=FM_MINZ.adr?(FMZ.adr.err?'Addresses couldn’t be loaded':'Addresses: BC Geocoder'):'',FM.uim.uphoto?'Photo: '+uc.name+' '+uc.photo.n:'',fmUOn('util')&&uc&&FM.z>=FM_UMINZ?'Utilities: '+uc.name+(fmUFailing(uc)?' (not answering)':''):''].filter(Boolean).join(' · ');
+ const by=$('fm-by');if(by)by.textContent=[B.by,fmOn('lots')?'Lots: ParcelMap BC':'',fmOn('mon')&&FM.z>=FM_MINZ.mon?(FMZ.mon.err?'Monuments couldn’t be loaded':'Monuments: GeoBC'+(FMZ.mon.more?' (zoom in for all)':'')):'',fmOn('adr')&&FM.z>=FM_MINZ.adr?(FMZ.adr.err?'Addresses couldn’t be loaded':'Addresses: BC Geocoder'):'',FM.uim.uphoto?'Photo: '+uc.name+' '+uc.photo.n:'',fmUOn('util')&&uc&&uc.svc&&FM.z>=FM_UMINZ?'Utilities: '+uc.name+(fmUFailing(uc)?' (not answering)':''):''].filter(Boolean).join(' · ');
  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}
  const g=cv.getContext&&cv.getContext('2d');if(!g){fmNote();return;}g.clearRect(0,0,W,H);
  fmVDraw(g,W,H);fmzDraw(g,W,H);fmJobsDraw(g,W,H);fmPtsDraw(g,W,H);
@@ -4948,8 +4982,8 @@ function fmLayRow(){const ucb=(k,lab)=>'<label class="fm-cb"><input type="checkb
   cb('lots','Lots')+cb('int','Interest lines')+cb('adr','House #s')+cb('lab','PID / plan')+cb('mon','Monuments')+cb('dead','Destroyed')+cb('names','Streets')+cb('jobs','Our jobs')+ucb('uphoto','City photo')+ucb('util','Utilities')+(fmUOn('util')?'<span class="fm-usub">'+FM_UKEYS.map(k=>ucb(k,FM_UTIL[0].svc[k].n)).join('')+'</span>':'')+
   '<label class="btn ghost fm-add">＋ Points<input type="file" id="fm-file" accept=".msz,.mbz,.txt,.csv,.asc" multiple hidden></label><button class="btn ghost fm-add" id="fm-type">Type N, E</button>';
  $('fm-lay').querySelectorAll('[data-fmk]').forEach(c=>{c.onchange=()=>fmSet(c.dataset.fmk,c.checked);});
- $('fm-lay').querySelectorAll('[data-fmu]').forEach(c=>{c.onchange=()=>{const k=c.dataset.fmu;fmUOn(k);fmSet(k,c.checked);if(k==='uphoto'&&c.checked){const h=fmUHere();if(FM.base!=='esri')toast('The city photo shows on the Aerial map.');else if(!h||!h.photo)toast('City photo: Surrey only so far — elsewhere the usual aerial is shown.');else if(FM.z<FM_PHOTOMINZ)toast('Zoom in to a few blocks to see the city photo.');else toast('City of Surrey '+h.photo.n+' photo — loads a moment after the map stops.');}
-  if(k==='util'){fmLayRow();if(c.checked&&!fmUHere())toast('Utilities are only available in '+FM_UWHERE+' so far.');else if(c.checked)toast('City utility records — approximate, not a locate.');}};});
+ $('fm-lay').querySelectorAll('[data-fmu]').forEach(c=>{c.onchange=()=>{const k=c.dataset.fmu;fmUOn(k);fmSet(k,c.checked);if(k==='uphoto'&&c.checked){const h=fmUHere();if(FM.base!=='esri')toast('The city photo shows on the Aerial map.');else if(!h||!h.photo)toast('No city photo here — the usual aerial is shown. City photos so far: '+FM_PHOTOWHERE+'.');else if(FM.z<FM_PHOTOMINZ)toast('Zoom in to a few blocks to see the city photo.');else toast(h.name+' '+h.photo.n+' photo — loads a moment after the map stops.');}
+  if(k==='util'){fmLayRow();if(c.checked&&(!fmUHere()||!fmUHere().svc))toast('Utilities are only available in '+FM_UWHERE+' so far.');else if(c.checked)toast('City utility records — approximate, not a locate.');}};});
  $('fm-lay').querySelectorAll('[data-fmb]').forEach(b=>{b.onclick=()=>{FM.base=b.dataset.fmb;FM.fail=0;FM.ok=0;try{localStorage.setItem('efn-fmbase',FM.base);}catch(e){}fmLayRow();fmDraw();};});
  $('fm-type').onclick=fmTypeOpen;
  const f=$('fm-file');f.onchange=()=>{if(f.files&&f.files.length)fmAddFiles([...f.files]);f.value='';};}
